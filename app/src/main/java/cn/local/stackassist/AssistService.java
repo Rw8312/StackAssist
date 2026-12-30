@@ -32,11 +32,14 @@ public final class AssistService extends AccessibilityService {
     private boolean registered;
     private volatile int epoch;
     private int locked=-1, excluded=-1, width, height, steps;
-    private long lastCapture;
+    private long lastCapture, deadline;
+    private final AutoPlay loop=new AutoPlay();
+    private int miniId=-1;
+    
     private boolean safe, auto;
     private Vision.Scan preview, before;
     private Planner.Move pending;
-    private enum Phase { IDLE, INSPECT, READY, CHECK, TAP, VERIFY }
+    private enum Phase { IDLE, ARMED, WATCH, INSPECT, READY, CHECK, TAP, VERIFY }
     private Phase phase=Phase.IDLE;
     private final BroadcastReceiver screen=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i){hidePanel();}
@@ -57,18 +60,29 @@ public final class AssistService extends AccessibilityService {
         CharSequence pkg=event.getPackageName();
         if(pkg==null || getPackageName().contentEquals(pkg)) return;
         if(!WECHAT.contentEquals(pkg)) {
+            if(phase==Phase.ARMED) miniId=-1;
             if(locked!=-1) hidePanel();
             return;
         }
         int id=event.getWindowId();
         String name=String.valueOf(event.getClassName()).toLowerCase(Locale.ROOT);
         // No event text, node text or message data is read. Known non-game screens are excluded.
-        if(name.contains("appbrand") || name.contains("wagame")) excluded=-1;
+        if(name.contains("appbrand") || name.contains("wagame")) {
+            excluded=-1;miniId=id;
+        }
         else if(name.contains("gallery") || name.contains("imagepreview") ||
                 name.contains("chatting") || name.contains("wallet") || name.contains("payui") ||
                 name.contains("launcherui") || name.contains("webviewui") ||
-                name.contains("scanner") || name.contains("luckymoney")) excluded=id;
-        if(locked!=-1 && (id!=locked || locked==excluded)) stop("微信页面已切换");
+                name.contains("scanner") || name.contains("luckymoney") || name.contains("payment") || name.contains("adlanding")) {excluded=id;miniId=-1;}
+        if(locked!=-1 && (id!=locked || locked==excluded)) {
+            // Mini-program splash and gameplay may occupy different Windows.
+            if(phase==Phase.WATCH && steps==0 && id==miniId && id>=0
+                    && SystemClock.uptimeMillis()<deadline) {
+                long until=deadline;
+                startWatch(id,false);
+                deadline=until;
+            } else stop("微信页面已切换");
+        }
     }
     @Override public void onInterrupt(){ hidePanel(); }
     @Override public boolean onUnbind(Intent i){
@@ -83,10 +97,44 @@ public final class AssistService extends AccessibilityService {
         if(registered) { unregisterReceiver(screen); registered=false; }
     }
 
-    boolean showPanel() {
+    boolean showPanel(boolean start) {
         try {
-            panel.show();stop("进入游戏后点识别");return true;
+            panel.show(); clear();
+            if(!start) {stop("进入对局后预览");return true;}
+            auto=true;phase=Phase.ARMED;miniId=-1;
+            deadline=SystemClock.uptimeMillis()+150000;
+            panel.armed();
+            main.postDelayed(this::poll,700);
+            return true;
         } catch(RuntimeException e) {hidePanel();return false;}
+    }
+
+    // Wait for a WeChat mini program. No screenshots of the user's chat list
+    // or other applications while waiting. A floating button covers OEMs that
+    // suppress activity names. It still requires the same game board checks.
+    private void poll() {
+        if(phase!=Phase.ARMED)return;
+        if(SystemClock.uptimeMillis()>deadline){stop("等待对局超时");return;}
+        Rect b=bounds();width=b.width();height=b.height();
+        int id=foreground();
+        if(id<0 || id!=miniId){main.postDelayed(this::poll,800);return;}
+        startWatch(id,false);
+    }
+    private void startWatch(int id,boolean explicit) {
+        main.removeCallbacksAndMessages(null);++epoch;
+        locked=id;auto=true;
+        safe=getSharedPreferences("local",MODE_PRIVATE).getBoolean("safe",false);
+        phase=Phase.WATCH;loop.reset();
+        deadline=SystemClock.uptimeMillis()+(explicit?18000:75000);
+        panel.running("等待稳定牌面");
+        schedule(300,0);
+    }
+    void direct(){
+        clear();
+        Rect b=bounds();width=b.width();height=b.height();
+        int id=foreground();
+        if(id<0){stop("请先进入微信游戏");return;}
+        startWatch(id,true);
     }
     void hidePanel() {
         clear();if(panel!=null) panel.close();
@@ -94,7 +142,7 @@ public final class AssistService extends AccessibilityService {
     private void clear(){
         ++epoch;main.removeCallbacksAndMessages(null);
         locked=-1;preview=null;pending=null;before=null;
-        auto=false;phase=Phase.IDLE;steps=0;
+        loop.reset();auto=false;phase=Phase.IDLE;steps=0;
     }
     void stop(String message) {
         clear();
@@ -125,6 +173,8 @@ public final class AssistService extends AccessibilityService {
                 AccessibilityNodeInfo root=w.getRoot();
                 if(root==null) return -1;
                 boolean ok=WECHAT.contentEquals(String.valueOf(root.getPackageName()));
+                if(ok && phase==Phase.ARMED && (String.valueOf(w.getTitle()).contains("羊了个羊") ||
+                        String.valueOf(root.getClassName()).toLowerCase(Locale.ROOT).contains("appbrand"))) miniId=w.getId();
                 root.recycle();
                 return ok?w.getId():-1;
             }
@@ -145,7 +195,7 @@ public final class AssistService extends AccessibilityService {
     void confirm(boolean continuous) {
         if(phase!=Phase.READY || preview==null) return;
         main.removeCallbacksAndMessages(null);
-        ++epoch; auto=continuous;phase=Phase.CHECK;
+        ++epoch; auto=continuous;phase=Phase.CHECK;loop.reset();
         panel.running("正在复核");
         schedule(200,0);
     }
@@ -175,7 +225,10 @@ public final class AssistService extends AccessibilityService {
                         main.post(()->{
                             main.removeCallbacks(timeout);
                             if(ticket!=epoch) return;
-                            if(phase!=Phase.INSPECT && SystemClock.uptimeMillis()-start>3500) {stop("画面过期，请重试");return;}
+                            if(phase!=Phase.INSPECT && SystemClock.uptimeMillis()-start>3500) {
+                                if(auto && retries<2){schedule(700,retries+1);return;}
+                                stop("画面读取过慢");return;
+                            }
                             handle(local,retries);
                         });
                     });
@@ -183,7 +236,7 @@ public final class AssistService extends AccessibilityService {
                 @Override public void onFailure(int code) {
                     main.removeCallbacks(timeout);
                     if(ticket!=epoch) return;
-                    if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && retries<2) schedule(850,retries+1);
+                    if((code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT || code==ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR) && retries<3) schedule(850,retries+1);
                     else stop("系统未允许读取画面");
                 }
             });
@@ -192,24 +245,47 @@ public final class AssistService extends AccessibilityService {
 
     private void handle(Vision.Scan s,int retries) {
         if(locked<0 || foreground()!=locked) {stop("已离开游戏窗口");return;}
-        if(!s.good()){
-            if(phase==Phase.VERIFY && retries<1){schedule(650,retries+1);return;}
-            if(phase==Phase.VERIFY && pending!=null && pending.clears && pending.after.isEmpty()
-                    && before.board.size()==1) stop("未见剩余牌，请确认结果");
-            else stop(s.error);
-            return;
-        }
-        if(phase==Phase.CHECK && !s.samePosition(preview)){
-            stop("牌面有变化，请重新识别");return;
-        }
-        if(phase==Phase.VERIFY) {
-            if(pending==null || !pending.accepts(before,s)) {
-                if(retries<2) {schedule(660,retries+1);return;}
-                stop("槽位变化不符，已暂停");return;
+        if(phase==Phase.WATCH) {
+            loop.observe(s);
+            if(!s.good() || !s.controls || !loop.stable()) {
+                if(SystemClock.uptimeMillis()>deadline){
+                    stop(!s.good()?s.error:"未确认完整对局");return;
+                }
+                panel.progress(s.good()?"复核牌面":"等候开局或换肤");
+                schedule(s.good()?640:950,0);return;
             }
-            pending=null;before=null;
+        } else if(phase==Phase.VERIFY) {
+            AutoPlay.Result status=loop.verify(before,pending,s,auto);
+            if(status==AutoPlay.Result.WAIT) {
+                panel.progress(pending.clears && pending.after.isEmpty() && before.board.size()==1?
+                    "等待下一关":"复核换牌或换肤");
+                schedule(650,0);return;
+            }
+            if(status==AutoPlay.Result.STOP) {
+                if(pending.clears && pending.after.isEmpty() && before.board.size()==1)
+                    stop("未检测到下一关，已停");
+                else stop(s.good()?"未能确认变化，已停":s.error);
+                return;
+            }
+            if(status==AutoPlay.Result.RETRY) {
+                Planner.Move fresh=Planner.plan(s,safe);
+                if(fresh.tile==null || Math.abs(fresh.tile.x-pending.tile.x)>5 ||
+                        Math.abs(fresh.tile.y-pending.tile.y)>5) {stop("未确认原位亮牌");return;}
+                panel.progress("核对后重试一次");
+                tap(s,fresh);return;
+            }
+            before=null;pending=null;
             if(!auto){stop("单步完成");return;}
-        }
+        } else if(phase==Phase.CHECK) {
+            if(!s.good() || !s.samePosition(preview)){
+                if(auto) {
+                    phase=Phase.WATCH;loop.reset();deadline=SystemClock.uptimeMillis()+16000;
+                    panel.progress("适配新牌面");schedule(650,0);return;
+                }
+                stop("牌面有变化");return;
+            }
+        } else if(!s.good()) {stop(s.error);return;}
+        if(auto && !s.controls){stop("对局界面不完整");return;}
         Planner.Move move=Planner.plan(s,safe);
         if(phase==Phase.INSPECT) {
             try {
@@ -218,18 +294,36 @@ public final class AssistService extends AccessibilityService {
             } catch(RuntimeException e) {stop("预览失败，请重试");}
             return;
         }
-        if(phase!=Phase.CHECK && phase!=Phase.VERIFY) return;
-        if(move.tile==null){stop(move.reason);return;}
-        if(steps>=600){stop("请重新确认当前局");return;}
-        preview=null;
+        if(phase!=Phase.CHECK && phase!=Phase.VERIFY && phase!=Phase.WATCH) return;
+        if(move.tile==null) {
+            if(auto && !safe) {
+                if(phase!=Phase.WATCH) {deadline=SystemClock.uptimeMillis()+20000;phase=Phase.WATCH;loop.reset();}
+                if(SystemClock.uptimeMillis()<deadline) {
+                    panel.progress(move.reason);schedule(1100,0);return;
+                }
+            }
+            stop(move.reason);return;
+        }
+        preview=null;loop.reset();
         tap(s,move);
     }
 
+    private boolean obscured(float x,float y) {
+        try {
+            // Windows are listed in descending Z order, including system panels.
+            for(AccessibilityWindowInfo w:getWindows()) {
+                if(w.getId()==locked) return false;
+                Rect area=new Rect();w.getBoundsInScreen(area);
+                if(area.contains((int)x,(int)y)) return true;
+            }
+        } catch(RuntimeException ignored) { }
+        return true;
+    }
     private void tap(Vision.Scan scan,Planner.Move move) {
         Vision.Tile t=move.tile;
-        float scale=width/(float)Vision.W, x=t.x*scale, y=t.y*scale;
+        float scale=(width-2*scan.inset)/(float)Vision.W, x=scan.inset+t.x*scale, y=t.y*scale;
         if(t.y+t.side/2>=scan.rail || t.y<94 || t.x<34 || t.x>Vision.W-34 ||
-                panel.overlaps(x,y) || locked==-1 || foreground()!=locked) {
+                panel.overlaps(x,y) || locked==-1 || foreground()!=locked || obscured(x,y)) {
             stop("位置或窗口不安全");return;
         }
         Path path=new Path();path.moveTo(x,y);
@@ -244,8 +338,9 @@ public final class AssistService extends AccessibilityService {
                 @Override public void onCompleted(GestureDescription g){
                     main.removeCallbacks(timeout);
                     if(epoch!=ticket || phase!=Phase.TAP)return;
-                    ++steps;phase=Phase.VERIFY;
-                    panel.progress((auto?"自动":"单步")+" · 已点 "+steps+" 张\n"+move.reason);
+                    if(!loop.retried)++steps;
+                    phase=Phase.VERIFY;
+                    panel.progress((auto?"自动":"单步")+" · 第 "+steps+" 步\n"+move.reason);
                     schedule(move.clears?800:610,0);
                 }
                 @Override public void onCancelled(GestureDescription g){

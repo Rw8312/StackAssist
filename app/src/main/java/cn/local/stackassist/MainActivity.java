@@ -1,5 +1,6 @@
 package cn.local.stackassist;
 
+import cn.local.stackassist2.R;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -45,7 +46,7 @@ public final class MainActivity extends Activity {
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
-        ui.add(brand,ui.text("叠牌助手",23,INK,true),0);
+        ui.add(brand,ui.text("叠牌助手 2",23,INK,true),0);
         ui.add(brand,ui.text("微信小游戏  /  羊了个羊",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
@@ -53,10 +54,15 @@ public final class MainActivity extends Activity {
         status.setOnClickListener(v->openSettings());head.addView(status);
         ui.add(page,head,0);
         LinearLayout hero=panel(DARK);
-        ui.add(hero,ui.text("先认牌，再出手",22,WHITE,true),0);
-        ui.add(hero,ui.text("在竖屏对局里点「识别」。橙圈标出下一张，相同数字代表同一类牌。",14,0xffd6ece6,false),8);
+        ui.add(hero,ui.text("进入对局，自动选牌",22,WHITE,true),0);
+        ui.add(hero,ui.text("启动后请进入微信小游戏。识别到稳定牌面后自动开始，换肤和自动换关时继续。",14,0xffd6ece6,false),8);
         launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
         ui.add(hero,launch,18);
+        ui.add(hero,ui.button("仅开启预览浮窗",0xff255b50,WHITE,14,42,v->{
+            if(AssistService.active==null) {startAssistant();return;}
+            if(!AssistService.active.showPanel(false))say("浮窗创建失败");
+            else say("请打开游戏后点浮窗上的预览");
+        }),10);
         ui.add(page,hero,21);
         LinearLayout trialBox=panel(WHITE);
         LinearLayout links=ui.row(false);
@@ -67,8 +73,8 @@ public final class MainActivity extends Activity {
         ui.add(page,trialBox,14);
         LinearLayout strategy=panel(WHITE);
         LinearLayout row=ui.row(false);
-        ui.flex(row,ui.text("只点能凑齐的牌",16,INK,true),0);
-        Switch mode=new Switch(this); mode.setContentDescription("只点能凑齐的牌");
+        ui.flex(row,ui.text("仅消明牌",16,INK,true),0);
+        Switch mode=new Switch(this); mode.setContentDescription("仅消明牌");
         mode.setChecked(prefs.getBoolean("safe",false));
         row.addView(mode); ui.add(strategy,row,0);
         TextView detail=ui.text(modeDescription(mode.isChecked()),13,MUTED,false);
@@ -78,14 +84,14 @@ public final class MainActivity extends Activity {
         });
         ui.add(page,strategy,14);
         ui.add(page,ui.text("使用提示",15,INK,true),21);
-        ui.add(page,ui.text("浮窗里选「单步」只点一张，选「自动」会连续判断。点「停止」可随时暂停，点 × 关闭浮窗。",13,MUTED,false),8);
+        ui.add(page,ui.text("点「停止」暂停，点 × 退出。如果进入小程序后仍在等待，可点浮窗「自动」。金额、分享、广告和道具按钮都不属于点击范围。",13,MUTED,false),8);
         ui.add(page,ui.text("识别时读取前台窗口和屏幕，可代你点击。仅在本机处理，无联网权限，不保存截图。自动操作可能违反游戏规则，请自行确认。",13,MUTED,false),9);
         ui.add(page,ui.button("管理无障碍服务",0xffe6ece7,GREEN,14,44,v->openSettings()),14);
         setContentView(scroll);
     }
     private String modeDescription(boolean safe) {
         return safe?"只在亮牌和槽内已有三张同图案时行动。没有确定的组合就暂停。":
-                "优先三消。没有现成组合时会尝试翻开下层，已有 5 张且无法凑齐时暂停。探牌可能失败。";
+                "默认会从暗牌露出的部分推测图案，算好空位后先移开遮挡。最后一格只用于立即三消。";
     }
     private LinearLayout panel(int color) {
         LinearLayout p=ui.row(true);p.setBackground(ui.bg(color,21));
@@ -102,26 +108,26 @@ public final class MainActivity extends Activity {
         boolean connected=AssistService.active!=null;
         status.setText(connected?"已连接":"未开启");status.setTextColor(connected?GREEN:0xff805020);
         status.setBackground(ui.bg(connected?MINT:0xffffe9c9,24));
-        launch.setText(connected?"显示浮窗并打开微信":"开启无障碍服务");
+        launch.setText(connected?"开启自动并打开微信":"开启无障碍服务");
     }
     private void openSettings() {
         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手"); }
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 2"); }
     }
     private void startAssistant() {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手用前台窗口信息核对微信，在你点「识别」后分析当前画面，只有选择单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 2用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 2」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }
-        if(!service.showPanel()) {say("浮窗创建失败，请检查无障碍服务");return;}
+        if(!service.showPanel(true)) {say("浮窗创建失败，请检查无障碍服务");return;}
         try {
             Intent wechat=getPackageManager().getLaunchIntentForPackage(AssistService.WECHAT);
             if(wechat!=null){startActivity(wechat);return;}
         } catch(RuntimeException ignored) { }
-        say("请手动打开微信，进入游戏后点识别");
+        say("请打开微信并进入游戏");
     }
     private void pick() {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -157,7 +163,7 @@ public final class MainActivity extends Activity {
                     v.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     int pad=ui.dp(10);v.setPadding(pad,pad,pad,0);
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title)
-                        .setMessage(move.reason+(move.tile==null?"":"。橙圈是建议点击的位置。"))
+                        .setMessage(move.reason+(move.tile==null?"":"。橙圈是建议首点，同号表示同图案。"))
                         .setView(v).setPositiveButton("完成",null).create();
                     dialog.setOnDismissListener(d->v.setImageDrawable(null));
                     dialog.show();

@@ -21,7 +21,7 @@ final class Planner {
             if(tile!=null && !clears) after.add(tile);
         }
         boolean accepts(Scan before, Scan next) {
-            if(tile==null || !next.good() || before.h!=next.h ||
+            if(tile==null || !next.good() || before.h!=next.h || before.inset!=next.inset ||
                     Math.abs(before.rail-next.rail)>3 || !next.sameRack(after)) return false;
             // Existing playable tiles cannot disappear on a normal move, except the one picked.
             // Pause on a shuffle, dialog or screen replacement, even if the tray still matches.
@@ -45,6 +45,7 @@ final class Planner {
         int[] held=new int[scan.groups+1], seen=new int[scan.groups+1];
         for(Tile t:scan.rack) ++held[t.group];
         for(Tile t:scan.board) ++seen[t.group];
+        Forecast f=new Forecast(scan,held,seen);
         // Rank complete sets first. Spend temporary space only if the whole set fits.
         double max=Double.NEGATIVE_INFINITY;
         Tile best=null;
@@ -52,26 +53,45 @@ final class Planner {
         for(Tile t:scan.board) {
             int id=t.group, n=held[id], needed=3-n;
             if(n>2 || seen[id]<needed || occupied+needed-1>6) continue;
-            double score=100*n+value(t)+Math.min(3,seen[id]-needed)*.3;
+            double score=100*n+f.value(t)+Math.min(3,seen[id]-needed)*.3;
             if(score>max) {
                 best=t;max=score;
                 reason=n==2?"补齐三张":n==1?"与槽内配对":"有三张明牌";
             }
         }
         if(best!=null) return new Move(scan,best,reason);
-        if(occupied>=5) return new Move(scan,null,"槽位紧张，需手动处理");
+        if(occupied>=6) return new Move(scan,null,"六格已占用，等待可消牌");
         if(cautious) return new Move(scan,null,"没有可直接凑齐的三张");
+        Planner.Move path=f.next();
+        if(path!=null)return path;
+        boolean pair=false;
+        for(int k:held) if(k==2) pair=true;
         // No certain removal. Prefer a card that uncovers a dense stack. Keep isolated
         // duplicates in reserve and avoid expanding the number of types in the tray.
         for(Tile t:scan.board) {
             int n=held[t.group];
-            double score=value(t)+n*1.8+(seen[t.group]>1?.7:0);
+            if(occupied==5 && (!pair && n==0 || t.uncover<.32 && !t.reserve))continue;
+            // Forecast exhausted the visible routes. Reusing its urgency here
+            // would reward the same hints despite their excessive slot costs.
+            double score=value(t)+n*(occupied>=4?4.5:1.8)+(seen[t.group]>1?.7:0);
+            if(t.reserve)score-=Forecast.RESERVE_PENALTY*(occupied>=4?.25:1);
+            else if(t.uncover<.32)score-=6;
+            if(occupied>=4) {
+                int index=scan.board.indexOf(t);
+                for(Underlay.Hint h:scan.hints) {
+                    if(h.blockers.length==1 && h.blockers[0]==index) {
+                        // A known non-completing reveal is less useful than a new option.
+                        score-=6;
+                        break;
+                    }
+                }
+            }
             if(score>max) {best=t;max=score;}
         }
-        return new Move(scan,best,"尝试翻开下层");
+        return new Move(scan,best,best==null?"无可行牌路，等待牌面变化":"尝试翻开下层");
     }
 
-    private static double value(Tile t) {
+    static double value(Tile t) {
         double center=1-Math.min(1,Math.abs(t.x-300)/260.0);
         return t.uncover*1.45+center*.8+t.fit*2+(t.side>82?12:0);
     }

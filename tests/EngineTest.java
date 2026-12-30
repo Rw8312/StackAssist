@@ -114,8 +114,130 @@ public class EngineTest {
             }
         }
     }
+    static void future(){
+        Scan h=state("11234","56");
+        h.hints.add(new Underlay.Hint(130,440,1,new int[]{1},.93));
+        Planner.Move opening=Planner.plan(h,false);
+        check(opening.tile==h.board.get(1) && opening.reason.contains("2 步"),"must uncover missing match");
+        check(opening.after.size()==6 && !opening.clears,"blocker fits");
+        check(Planner.plan(h,true).tile==null,"cautious won't speculate");
+        Scan wrong=state("112346","57");
+        check(opening.accepts(h,wrong),"a different reveal still verifies the pickup");
+        check(Planner.plan(wrong,false).tile==null,"never tap a guessed tile in the final slot");
+        Scan reveal=state("112346","51");
+        check(opening.accepts(h,reveal) && Planner.plan(reveal,false).clears,"cash out if confirmed");
+        h.hints.clear();
+        h.hints.add(new Underlay.Hint(130,440,1,new int[]{1},.55));
+        check(Planner.plan(h,false).tile==null,"weak hint insufficient on a tight tray");
+        Scan shared=state("1234","56");
+        for(int i=0;i<2;i++)shared.hints.add(new Underlay.Hint(130+i*78,440,1,new int[]{1},.94));
+        Planner.Move two=Planner.plan(shared,false);
+        check(two.tile==shared.board.get(1) && two.reason.contains("3 步"),"count shared blocker only once");
+        Scan full=state("112345","67");
+        full.hints.add(new Underlay.Hint(130,440,1,new int[]{1},.97));
+        check(Planner.plan(full,false).tile==null,"no blocker at six occupied");
+        Scan combined=state("1123","56");
+        combined.hints.add(new Underlay.Hint(130,440,1,new int[]{0,1},.95));
+        check(Planner.plan(combined,false).reason.contains("3 步"),"two blockers required");
+        Scan crowded=state("11234","56");
+        crowded.hints.add(new Underlay.Hint(130,440,1,new int[]{0,1},.95));
+        check(Planner.plan(crowded,false).tile==null,"reject two blockers with one free move");
+        Scan bridge=state("12345","16");
+        bridge.hints.add(new Underlay.Hint(205,410,1,new int[]{0},.9));
+        check(Planner.plan(bridge,false).tile==bridge.board.get(0),"target is itself blocker");
+        Scan five=state("12345","16");
+        five.board.get(0).uncover=4;
+        check(Planner.plan(five,false).tile==five.board.get(0),"create pair by uncovering");
+        Scan same=state("11","112");
+        same.board.get(0).reserve=true;
+        check(Planner.plan(same,false).tile==same.board.get(1),"hold reserve duplicates");
+        Scan escape=state("1123","45");
+        escape.hints.add(new Underlay.Hint(130,440,1,new int[]{0},.93));
+        Planner.Move hopeful=Planner.plan(escape,false);
+        Scan changed=state("11234","353");
+        changed.board.remove(0); // The actual reveal supplies two playable 3s.
+        changed.board.add(mock(3,0));
+        check(hopeful.tile==escape.board.get(0) && hopeful.accepts(escape,changed),"different card exposed");
+        check(Planner.plan(changed,false).tile.group==3,"replan with the actual reveal");
+    }
+    static Scan valid(String rack,String board) {
+        Scan v=state(rack,board);
+        v.controls=true;return v;
+    }
+    static void loopTests(){
+        AutoPlay loop=new AutoPlay();
+        Scan start=valid("11","12"), finished=valid("","32");
+        Planner.Move m=Planner.plan(start,false);
+        loop.observe(state("11","12"));loop.observe(start);
+        check(!loop.stable(),"no buttons on the previous frame");
+        loop.observe(start);check(loop.stable(),"confirmed controls");
+        loop.reset();
+        check(loop.verify(start,m,finished,true)==AutoPlay.Result.WAIT,"verify motion");
+        check(loop.verify(start,m,finished,true)==AutoPlay.Result.ACCEPT,"settled");
+        loop.reset();
+        for(int i=0;i<3;i++) check(loop.verify(start,m,start,true)==AutoPlay.Result.WAIT,"wait after stalled touch");
+        check(loop.verify(start,m,start,true)==AutoPlay.Result.RETRY,"one retry");
+        for(int i=0;i<4;i++) check(loop.verify(start,m,start,true)==AutoPlay.Result.WAIT,"wait after retry");
+        check(loop.verify(start,m,start,true)==AutoPlay.Result.STOP,"bound retry");
+        loop.reset();
+        Scan wrong=valid("3","32");
+        for(int i=0;i<4;i++) check(loop.verify(start,m,wrong,true)==AutoPlay.Result.WAIT,"mismatched rack");
+        check(loop.verify(start,m,wrong,true)==AutoPlay.Result.STOP,"wrong rack stops");
+        loop.reset();
+        for(int i=0;i<11;i++)check(loop.verify(start,m,state("","32"),true)==AutoPlay.Result.WAIT,"no tool row");
+        check(loop.verify(start,m,state("","32"),true)==AutoPlay.Result.STOP,"timeout without controls");
+        loop.reset();
+        Scan end=valid("11","1"),level=valid("","333555");
+        m=Planner.plan(end,false);
+        check(loop.verify(end,m,new Scan().fail("fade"),true)==AutoPlay.Result.WAIT,"level transition");
+        check(loop.verify(end,m,level,true)==AutoPlay.Result.WAIT,"stabilize new board");
+        check(loop.verify(end,m,level,true)==AutoPlay.Result.NEW_LEVEL,"continue automatically");
+        loop.reset();
+        for(int i=0;i<25;i++)check(loop.verify(end,m,new Scan().fail("dialog"),true)==AutoPlay.Result.WAIT,"dialog must not tap");
+        check(loop.verify(end,m,new Scan().fail("dialog"),true)==AutoPlay.Result.STOP,"level wait bounded");
+        loop.reset();
+        check(loop.verify(end,m,end,false)==AutoPlay.Result.WAIT,"manual never retries");
+        check(loop.verify(end,m,valid("","33"),false)==AutoPlay.Result.ACCEPT,"single step");
+    }
+
+    static Scan newSkin(int count) {
+        image=new int[600*1200];Arrays.fill(image,0xd5a2ed);
+        rect(20,889,580,1008,0xf5d477);rect(32,904,568,987,0xfcf0bd);
+        for(int i=count;i<6;i++)gold(180+(new int[]{1,2,0})[i%3]*120,410+i/3*122,36,i<3?0x1854e0:0xf53844);
+        for(int i=0;i<count%3;i++)gold(68+77*i,942,38,count<3?0x1854e0:0xf53844);
+        for(int i=0;i<3;i++)rect(65+180*i,1060,175+180*i,1120,0x1366ce);
+        return Vision.read(image,1200);
+    }
+    static void gold(int x,int y,int r,int color){
+        rect(x-r-1,y-r-1,x+r+1,y+r+8,0x774023);
+        rect(x-r+1,y-r+1,x+r-1,y+r+5,0xfbd572);
+        for(int i=-r;i<=r;i++)for(int j=-r;j<=r;j++)if(i*i+j*j<.38*r*r)image[(y+i)*600+x+j]=color;
+    }
+    static void skins(){
+        for(int i=0;i<5;i++){
+            Scan a=frame(i,true,true),b=newSkin(i+1);
+            check(b.good() && b.controls && b.gold && b.board.size()==5-i && b.rack.size()==(i+1)%3,
+                "gold skin count "+i+" "+b.error);
+            Planner.Move pick=Planner.plan(a,false);
+            check(pick.accepts(a,b),"skin change "+i);
+            Scan c=newSkin(i);
+            check(Planner.plan(c,false).accepts(c,frame(i+1,true,true)),"reverse skin "+i);
+            AutoPlay loop=new AutoPlay();
+            check(loop.verify(a,pick,b,true)==AutoPlay.Result.WAIT && loop.verify(a,pick,b,true)==AutoPlay.Result.ACCEPT,
+                    "cross skin recheck "+i);
+        }
+        newSkin(1);rect(0,1050,600,1200,0xd5a2ed);
+        check(!Vision.read(image,1200).good(),"missing control row on purple");
+        frame(0,true,false);for(int i=0;i<3;i++)rect(65+180*i,1060,175+180*i,1120,0x1366ce);
+        Scan white=Vision.read(image,1200);
+        check(white.good() && !white.gold && white.controls,"classic symbols, neutral background");
+        newSkin(2);rect(0,125,600,800,0x735566);
+        check(!Vision.read(image,1200).good(),"gold hidden");
+        newSkin(0);gold(222,942,38,0xf53844);
+        check(!Vision.read(image,1200).good(),"gap on gold tray");
+    }
     public static void main(String[] args){
-        rules();visionTests();randomStates();
+        rules();visionTests();future();loopTests();skins();randomStates();
         System.out.println("PASS: "+successful+" checks including 6,000 randomized positions.");
     }
 }

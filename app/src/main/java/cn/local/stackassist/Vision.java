@@ -16,6 +16,7 @@ final class Vision {
         final int[] patch;
         final double fit;
         int group;
+        boolean gold, reserve;
         double uncover;
         Tile(int x, int y, int side, double fit, int[] patch) {
             this.x = x; this.y = y; this.side = side; this.fit = fit; this.patch = patch;
@@ -40,12 +41,17 @@ final class Vision {
             }
             return best;
         }
-        boolean sameIcon(Tile other) { return distance(other) <= MATCH; }
+        boolean sameIcon(Tile other) {
+            // Larger colour displacement for an icon moving from a cream to a honey face.
+            return distance(other) <= (gold==other.gold ? MATCH : 32.0);
+        }
     }
 
     static final class Scan {
         final List<Tile> board = new ArrayList<>(), rack = new ArrayList<>();
-        int h, rail, groups;
+        int h, rail, groups, inset;
+        boolean gold, controls;
+        final List<Underlay.Hint> hints=new ArrayList<>();
         String error;
         Scan fail(String message) { error=message; return this; }
         boolean good() { return error==null; }
@@ -64,7 +70,7 @@ final class Vision {
             return false;
         }
         boolean samePosition(Scan ref) {
-            if(ref==null || !good() || !ref.good() || h!=ref.h || Math.abs(rail-ref.rail)>3 ||
+            if(ref==null || !good() || !ref.good() || h!=ref.h || inset!=ref.inset || Math.abs(rail-ref.rail)>3 ||
                     board.size()!=ref.board.size() || !sameRack(ref.rack)) return false;
             for(Tile t:ref.board) {
                 boolean found=false;
@@ -79,11 +85,11 @@ final class Vision {
 
     private final int[] pixels;
     private final int h;
-    private final byte[] cream, edge, wood;
+    private final byte[] cream, edge, wood, honey;
     private final Scan scan=new Scan();
     private Vision(int[] data, int height) {
         pixels=data; h=height; scan.h=h;
-        cream=new byte[W*h]; edge=new byte[W*h]; wood=new byte[W*h];
+        cream=new byte[W*h]; edge=new byte[W*h]; wood=new byte[W*h]; honey=new byte[W*h];
     }
 
     static Scan read(int[] pixels, int height) {
@@ -102,31 +108,41 @@ final class Vision {
             }
             if(r>=216 && g>=219 && b>=152 && g-r<34 && r-b<101) cream[i]=1;
             if(r<173 && g<173 && b<152) edge[i]=1;
+            if(r>=220 && g>=166 && g<=240 && b<164 && r-g>=8 && g-b>=50) honey[i]=1;
             if(r>73 && r<237 && g>35 && g<176 && r-g>21 && g-b>18 && b<109) wood[i]=1;
         }
-        if(grass<W*h*.105 || margins<76*h*.18)
-            return scan.fail("未识别到绿色游戏背景");
-        int rail=findRack();
-        if(rail<0) return scan.fail("未找到完整的木质七格槽");
+        int rail=findGoldRack();
+        scan.gold=rail>=0;
+        if(!scan.gold) rail=findRack();
+        if(rail<0) return scan.fail("未找到完整的七格槽");
         scan.rail=rail;
+        scan.controls=hasTools(rail);
+        if(!scan.controls && (grass<W*h*.105 || margins<76*h*.18))
+            return scan.fail("尚未确认对局画面");
         boolean space=false;
         for(int i=0;i<7;i++) {
             int x=W/2+Math.round((i-3)*77.2f), y=rail+47;
-            int brown=0;
-            for(int dy=-26;dy<=26;dy+=4) for(int dx=-26;dx<=26;dx+=4)
-                brown+=wood[(y+dy)*W+x+dx];
-            if(brown>=172) { space=true; continue; }
-            if(space) return scan.fail("槽位不连续，请等动画结束");
-            Tile t=tileAt(x,y,SLOT,false);
+            int empty=0;
+            for(int dy=-26;dy<=26;dy+=4) for(int dx=-26;dx<=26;dx+=4) {
+                int pos=(y+dy)*W+x+dx;
+                if(scan.gold) {
+                    int p=pixels[pos],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+                    if(r>227 && g>217 && b>161 && b<218 && g-b>25) empty++;
+                } else empty+=wood[pos];
+            }
+            if(empty>=(scan.gold?146:172)) { space=true; continue; }
+            if(space) return scan.fail("槽位不连续，等待动画");
+            Tile t=scan.gold?goldSlot(x,y):tileAt(x,y,SLOT,false);
             if(t==null) return scan.fail("第 "+(i+1)+" 格不清晰");
             scan.rack.add(t);
         }
         if(scan.rack.size()>=7) return scan.fail("卡槽已满");
         // Gather square candidates. A dark rim plus four pale edges excludes buried tiles.
         ArrayList<Tile> candidates=new ArrayList<>();
-        collect(CARD,60,rail-5,2,candidates);
+        if(scan.gold) collectGold(candidates);
+        else collect(CARD,60,rail-5,2,candidates);
         // A tutorial can enlarge the first tile. Search these only in sparse layouts.
-        if(candidates.size()<100) {
+        if(!scan.gold && candidates.size()<100) {
             collect(86,94,rail-5,3,candidates);
             collect(98,94,rail-5,3,candidates);
         }
@@ -144,7 +160,91 @@ final class Vision {
         scan.board.sort(Comparator.comparingInt((Tile t)->t.y).thenComparingInt(t->t.x));
         for(Tile t:scan.board) t.uncover=coverage(t);
         if(!classify()) return scan.fail("图案相似，暂缓点击");
+        Underlay.read(scan,pixels);
         return scan;
+    }
+
+    // Two long horizontal bands and two side posts anchor all seven cells.
+    private int findGoldRack() {
+        int[] line=new int[h];
+        int start=(int)(h*.52);
+        for(int y=start;y<h;y++) for(int x=49;x<=550;x+=3) line[y]+=honey[y*W+x];
+        for(int y=start; y<h-121; y++) {
+            if(line[y]<145 || line[y+5]<140 || line[y+10]<135) continue;
+            int band=0;
+            for(int j=100;j<=114;j++) if(line[y+j]>=130) ++band;
+            if(band<6) continue;
+            int sides=0;
+            for(int j=24;j<92;j+=2) {
+                int off=(y+j)*W;
+                sides+=honey[off+26]+honey[off+28]+honey[off+571]+honey[off+573];
+            }
+            if(sides>=78) return y+6;
+        }
+        return -1;
+    }
+    private boolean hasTools(int rail) {
+        if(rail+189>=h) return false;
+        for(int x:new int[]{116,300,484}) {
+            int blue=0;
+            for(int j=rail+160;j<=Math.min(rail+231,h-1);j+=3)
+                for(int i=x-46;i<=x+46;i+=3) {
+                    int c=pixels[j*W+i],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                    if(b>=165 && b-r>75 && b-g>23 && g>75) ++blue;
+                }
+            if(blue<115) return false;
+        }
+        return true;
+    }
+    private Tile goldSlot(int x,int y) {
+        int brim=0;
+        for(int d=-30;d<=30;d+=3) {
+            brim+=honey[(y+d)*W+x-31]+honey[(y+d)*W+x+31];
+            brim+=honey[(y-31)*W+x+d]+honey[(y+31)*W+x+d];
+        }
+        if(brim<39) return null;
+        int[] a=describe(x,y,SLOT);
+        if(a==null) return null;
+        Tile t=new Tile(x,y,SLOT,1,a);t.gold=true;
+        return t;
+    }
+    // The biscuit face has a toasted edge. Score bright inner borders and
+    // four seams separately, including the short shadow below the symbol.
+    private double biscuitScore(int x,int y) {
+        int o=y*W+x;
+        int l=0,r=0,t=0,b=0,side=0,vert=0,outer=0;
+        for(int d=-24;d<=24;d+=4) {
+            int a=o+d*W,hz=o+d;
+            l+=honey[a-29]; r+=honey[a+29];t+=honey[hz-29*W];b+=honey[hz+31*W];
+            side+=honey[a-36]+honey[a+36];
+            vert+=honey[hz-36*W]+honey[hz+43*W];
+            outer+=honey[a-35]+honey[a+35]+honey[hz-35*W]+honey[hz+42*W];
+        }
+        if(l<6||r<6||t<4||b<5||l+r+t+b<34||side>14||vert>17) return -1;
+        return (l+r+t+b+52-side-vert+(52-outer)*.35)/122.2;
+    }
+    private void collectGold(List<Tile> out){
+        int[] marks=new int[W*h];
+        for(int y=100;y<scan.rail-44;y++)for(int x=38;x<W-38;x++) {
+            int a=y*W+x;
+            if(honey[a-27*W-27]+honey[a-27*W+27]+honey[a+27*W-27]+honey[a+27*W+27]<3)continue;
+            double score=biscuitScore(x,y);
+            if(score>=.67)marks[a]=(int)(score*10000);
+        }
+        for(int y=100;y<scan.rail-44;y++)for(int x=38;x<W-38;x++) {
+            int a=y*W+x,score=marks[a];
+            if(score==0)continue;
+            boolean peak=true;
+            for(int j=-5;j<=5&&peak;j++)for(int i=-5;i<=5;i++) {
+                int k=a+j*W+i;
+                if(marks[k]>score || (marks[k]==score && k<a)){peak=false;break;}
+            }
+            if(!peak)continue;
+            int[] desc=describe(x,y,CARD);
+            if(desc==null)continue;
+            Tile tile=new Tile(x,y,CARD,score/10000.,desc);
+            tile.gold=true;out.add(tile);
+        }
     }
 
     private int findRack() {
@@ -237,10 +337,11 @@ final class Vision {
                 int p=pixels[ay*W+ax];
                 r+=(p>>16)&255; g+=(p>>8)&255; b+=p&255;
             }
-            if(r/16<207 || g/16<203 || b/16<141) ++ink;
+            if(scan.gold ? (r/16<209 || g/16<161 || b/16>182 || b/16<80) :
+                    (r/16<207 || g/16<203 || b/16<141)) ++ink;
             a[k++]=r/16;a[k++]=g/16;a[k++]=b/16;
         }
-        return ink<21 || ink>187 ? null : a;
+        return ink<(scan.gold?15:21) || ink>187 ? null : a;
     }
 
     private boolean classify() {

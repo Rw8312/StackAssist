@@ -11,11 +11,26 @@ final class Screens {
     static int height(Bitmap b) {
         return Math.round((float)b.getHeight()*Vision.W/b.getWidth());
     }
-    static Bitmap normalize(Bitmap b) {
-        int h=height(b);
+    // Some phones preserve aspect ratio with symmetrical black pillars.
+    static int inset(Bitmap b) {
+        int max=b.getWidth()/8, first=-1;
+        for(int x=0;x<max;x+=2) {
+            int black=0;
+            for(int j=1;j<=15;j++){
+                int y=b.getHeight()*j/16;
+                if(dark(b.getPixel(x,y)) && dark(b.getPixel(b.getWidth()-1-x,y))) black++;
+            }
+            if(black<14){first=x;break;}
+        }
+        return first>=6?first:0;
+    }
+    private static boolean dark(int c){return ((c>>16)&255)<24 && ((c>>8)&255)<24 && (c&255)<24;}
+    static Bitmap normalize(Bitmap b) {return normalize(b,inset(b));}
+    static Bitmap normalize(Bitmap b,int inset) {
+        int h=Math.round(b.getHeight()*Vision.W/(float)(b.getWidth()-2*inset));
         if(h<850 || h>1660) throw new IllegalArgumentException("需要完整竖屏画面");
         Bitmap target=Bitmap.createBitmap(Vision.W,h,Bitmap.Config.ARGB_8888);
-        new Canvas(target).drawBitmap(b,null,new Rect(0,0,Vision.W,h),new Paint(Paint.FILTER_BITMAP_FLAG));
+        new Canvas(target).drawBitmap(b,new Rect(inset,0,b.getWidth()-inset,b.getHeight()),new Rect(0,0,Vision.W,h),new Paint(Paint.FILTER_BITMAP_FLAG));
         return target;
     }
     static Vision.Scan read(Bitmap b) {
@@ -31,8 +46,9 @@ final class Screens {
             hw=Bitmap.wrapHardwareBuffer(buffer,res.getColorSpace());
             if(hw==null) return new Vision.Scan().fail("无法读取画面");
             cpu=hw.copy(Bitmap.Config.ARGB_8888,false);
-            normalized=normalize(cpu);
-            return read(normalized);
+            int left=inset(cpu);
+            normalized=normalize(cpu,left);
+            Vision.Scan scan=read(normalized);scan.inset=left;return scan;
         } finally {
             if(normalized!=null) normalized.recycle();
             if(cpu!=null) cpu.recycle();

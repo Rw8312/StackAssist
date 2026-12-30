@@ -31,7 +31,7 @@ final class FloatPanel {
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         if(mark) p.layoutInDisplayCutoutMode=LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         else p.y=ui.dp(3);
-        p.setTitle("叠牌助手");
+        p.setTitle("叠牌助手 2");
         return p;
     }
     void show() {
@@ -71,7 +71,13 @@ final class FloatPanel {
     }
     private void exit(){action("×",0,WHITE,v->service.hidePanel());}
     void idle(String text){
-        removeMarks();message(text,168);action("识别",MINT,DARK,v->service.inspect());exit();
+        removeMarks();message(text,128);action("预览",MINT,DARK,v->service.inspect());
+        action("自动",ORANGE,0xff482006,v->service.direct());exit();
+    }
+    void armed() {
+        removeMarks();message("等待小游戏",105);
+        action("自动",MINT,DARK,v->service.direct());
+        action("停止",ORANGE,DARK,v->service.stop("已停止"));exit();
     }
     void running(String s) {
         removeMarks();message(s,165);
@@ -93,8 +99,8 @@ final class FloatPanel {
             @Override protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);getLocationOnScreen(loc);
                 canvas.save();
-                canvas.translate(-loc[0],-loc[1]);
-                float scale=screenWidth/(float)Vision.W;
+                canvas.translate(scan.inset-loc[0],-loc[1]);
+                float scale=(screenWidth-scan.inset*2)/(float)Vision.W;
                 canvas.scale(scale,scale);
                 Screens.mark(canvas,scan,move.tile,true);
                 canvas.restore();
