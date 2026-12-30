@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
-        ui.add(brand,ui.text("叠牌助手 3.4",20,INK,true),0);
+        ui.add(brand,ui.text("叠牌助手 3.5",20,INK,true),0);
         ui.add(brand,ui.text("微信小游戏  ·  羊了个羊",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
@@ -59,14 +59,14 @@ public final class MainActivity extends Activity {
         LinearLayout info=panel(WHITE);
         ui.add(info,ui.text("中断后自动继续",17,INK,true),0);
         ui.add(info,ui.text("来消息或调音量时暂停。45 秒内遮挡消失并回到同一游戏窗口，助手会重新识别牌面。",14,MUTED,false),8);
-        ui.add(info,ui.text("道具用过、按钮变暗也能接着玩。锁屏或切到其他应用会停止。",14,MUTED,false),7);
+        ui.add(info,ui.text("移出、撤回、洗牌用完也能继续。检测到道具状态变化后，会重新确认牌面。锁屏或切换应用会停止。",14,MUTED,false),7);
         ui.add(page,info,14);
         LinearLayout trialBox=panel(WHITE);
         LinearLayout links=ui.row(false);
         ui.flex(links,ui.text("截图看推演",17,INK,true),0);
         trial=ui.button("选择截图",MINT,GREEN,14,42,v->pick());
         links.addView(trial); ui.add(trialBox,links,0);
-        ui.add(trialBox,ui.text("选择含七格槽的竖屏对局截图，查看明牌顺序和预计组数。无需开启无障碍。",13,MUTED,false),8);
+        ui.add(trialBox,ui.text("选择完整竖屏截图，查看道具状态、明牌顺序和预计组数。无需开启无障碍。",13,MUTED,false),8);
         ui.add(page,trialBox,14);
         ui.add(page,ui.text("使用提示",15,INK,true),21);
         ui.add(page,ui.text("请先关闭旧版「叠牌助手 3」的无障碍服务。进入微信竖屏对局后自动开始。如果仍在等待，点浮窗「自动」。点「停止」暂停，点 × 退出。",13,MUTED,false),8);
@@ -93,13 +93,13 @@ public final class MainActivity extends Activity {
     }
     private void openSettings() {
         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 3.4"); }
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 3.5"); }
     }
     private void startAssistant() {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3.4 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3.4」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3.5 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3.5」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }
@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
                     v.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     int pad=ui.dp(10);v.setPadding(pad,pad,pad,0);
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title)
-                        .setMessage(!scan.good()?scan.error:plan.label()+"。"+(plan.visible.isEmpty()?
+                        .setMessage(!scan.good()?scan.error:scan.toolStatus()+"\n"+plan.label()+"。"+(plan.visible.isEmpty()?
                             plan.first.reason+(plan.first.tile==null?"":"。橙圈为建议首点。"):
                             "橙色数字为当前明牌顺序。预计组合需翻开后再确认。"))
                         .setView(v).setPositiveButton("完成",null).create();

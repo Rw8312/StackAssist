@@ -13,7 +13,7 @@ final class AutoPlay {
     }
     void observe(Scan s) {
         samples++;
-        copies=s.good()?(last!=null && last.controls==s.controls && last.gold==s.gold && s.samePosition(last)?copies+1:1):0;
+        copies=s.good()?(last!=null && last.controls==s.controls && last.spentMask==s.spentMask && last.gold==s.gold && s.samePosition(last)?copies+1:1):0;
         last=s.good()?s:null;
     }
     boolean stable(){return copies>=2;}

@@ -46,7 +46,7 @@ final class MultiTap {
     }
     static boolean compatible(Scan a,Scan b){
         return a!=null && b!=null && a.good() && b.good() && a.controls && b.controls &&
-            a.h==b.h && a.inset==b.inset && Math.abs(a.rail-b.rail)<=3;
+            a.spentMask==b.spentMask && a.h==b.h && a.inset==b.inset && Math.abs(a.rail-b.rail)<=3;
     }
     private static boolean still(Tile t,Scan scan,boolean strict) {
         for(Tile p:scan.board){

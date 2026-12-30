@@ -34,10 +34,11 @@ public final class AssistService extends AccessibilityService {
     private long lastCapture, deadline;
     private final AutoPlay loop=new AutoPlay();
     private int miniId=-1;
+    private int toolMask=-1;
     private static final int COVERED=-1, LEFT=-2;
     private static final long COVER_TIMEOUT=45000, CLEAR_INTERVAL=175;
     private long resumeUntil,quietUntil;
-    private boolean clearOnce,firstAfterCover;
+    private boolean clearOnce,singleAfterReset;
     private Screens reader;
     private Tempo tempo=new Tempo();
     private boolean auto;
@@ -111,7 +112,7 @@ public final class AssistService extends AccessibilityService {
         }
         if(locked!=-1 && (id!=locked || locked==excluded)) {
             // Mini-program splash and gameplay may occupy different Windows.
-            if(phase==Phase.WATCH && steps==0 && !firstAfterCover && id==miniId && id>=0
+            if(phase==Phase.WATCH && steps==0 && !singleAfterReset && id==miniId && id>=0
                     && SystemClock.uptimeMillis()<deadline) {
                 long until=deadline;
                 startWatch(id,false);
@@ -164,11 +165,11 @@ public final class AssistService extends AccessibilityService {
     private void discardFrame() {
         ++epoch;++inFlight;main.removeCallbacksAndMessages(null);
         batch=null;pending=null;before=null;recent=null;reader=null;forecast="";
-        rechecks=0;loop.reset();
+        toolMask=-1;rechecks=0;loop.reset();
     }
     private void startWatch(int id,boolean explicit) {
         discardFrame();
-        locked=id;auto=true;firstAfterCover=false;resumeUntil=0;
+        locked=id;auto=true;singleAfterReset=false;resumeUntil=0;
         tempo=new Tempo();
         phase=Phase.WATCH;
         deadline=SystemClock.uptimeMillis()+(explicit?18000:75000);
@@ -187,7 +188,7 @@ public final class AssistService extends AccessibilityService {
     }
     private void clear(){
         discardFrame();
-        locked=-1;auto=false;phase=Phase.IDLE;steps=0;firstAfterCover=false;resumeUntil=0;
+        locked=-1;auto=false;phase=Phase.IDLE;steps=0;singleAfterReset=false;resumeUntil=0;
     }
     void stop(String message) {
         clear();
@@ -289,7 +290,7 @@ public final class AssistService extends AccessibilityService {
         else {
             // Same window in two consecutive polls. Require two fresh, stable
             // game frames as well, then verify one move before any new series.
-            discardFrame();phase=Phase.WATCH;firstAfterCover=true;
+            discardFrame();phase=Phase.WATCH;singleAfterReset=true;
             deadline=Math.min(resumeUntil,now+12000);
             panel.progress("已恢复 · 重新识别");
             schedule(0,0);
@@ -351,9 +352,32 @@ public final class AssistService extends AccessibilityService {
         } catch(RuntimeException e){stop("系统截屏不可用");}
     }
 
+    // A newly spent tool invalidates prior predictions, even when the
+    // card count is unchanged (shuffle) or an animation hides the tray.
+    private boolean toolTransition(Vision.Scan s) {
+        if(!s.controls)return false;
+        if(toolMask<0){
+            if(s.good())toolMask=s.spentMask;
+            return false;
+        }
+        int changed=toolMask^s.spentMask;
+        if(changed==0)return false;
+        discardFrame();
+        tempo.cancelTiming();
+        phase=Phase.WATCH;singleAfterReset=true;toolMask=s.spentMask;
+        long now=SystemClock.uptimeMillis();
+        if(resumeUntil==0)resumeUntil=now+COVER_TIMEOUT;
+        deadline=Math.min(resumeUntil,now+12000);
+        panel.progress(Vision.Scan.toolNames(changed)+"状态变化"+ "\n重新识别牌面");
+        // Do not count the transition as a stable sample. A shuffle can
+        // briefly leave the old positions visible below the animation.
+        schedule((changed&Vision.Scan.SHUFFLE)!=0?820:390,0);
+        return true;
+    }
     private void handle(Vision.Scan s,int retries) {
-        if(!ready())return;
-        if(firstAfterCover && SystemClock.uptimeMillis()>=resumeUntil){stop("重新确认超时");return;}
+        if((phase!=Phase.WATCH && phase!=Phase.VERIFY) || !ready())return;
+        if(singleAfterReset && SystemClock.uptimeMillis()>=resumeUntil){stop("重新确认超时");return;}
+        if(toolTransition(s))return;
         Vision.Scan prior=recent;
         recent=s.good() && s.controls?s:null;
         if(phase==Phase.WATCH) {
@@ -366,7 +390,8 @@ public final class AssistService extends AccessibilityService {
                     deadline=Math.min(deadline,SystemClock.uptimeMillis()+12000);
                     panel.progress("等待道具栏完整显示");
                 } else if(s.good()) {
-                    panel.progress("亮牌 "+s.board.size()+" 张 · 确认中");
+                    panel.progress("亮牌 "+s.board.size()+" 张 · 确认中"+
+                            (s.spentMask==0?"":"\n"+s.toolStatus()));
                 } else panel.progress(loop.samples<=2?"等候开局或换肤":s.error);
                 schedule(!s.good()?660:!s.controls?520:tempo.rescan(true,false),0);return;
             }
@@ -387,7 +412,7 @@ public final class AssistService extends AccessibilityService {
             before=null;pending=null;batch=null;
         } else if(phase==Phase.VERIFY) {
             boolean end=pending.clears && pending.after.isEmpty() && before.board.size()==1;
-            boolean quick=auto && !firstAfterCover;
+            boolean quick=auto && !singleAfterReset;
             AutoPlay.Result status=loop.verify(before,pending,s,auto,quick);
             if(status==AutoPlay.Result.WAIT) {
                 boolean expected=s.good() && s.controls && pending.accepts(before,s);
@@ -413,7 +438,7 @@ public final class AssistService extends AccessibilityService {
                 tempo.missed(true);tap(s,fresh);return;
             }
             steps++;
-            firstAfterCover=false;resumeUntil=0;
+            singleAfterReset=false;resumeUntil=0;
             tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL,1);
             before=null;pending=null;
         } else {return;}
@@ -438,7 +463,7 @@ public final class AssistService extends AccessibilityService {
             panel.progress(forecast+"\n确认新亮牌");schedule(65,0);return;
         }
         rechecks=0;loop.reset();
-        MultiTap group=firstAfterCover?null:Execution.prefix(s,plan,prior,tempo);
+        MultiTap group=singleAfterReset?null:Execution.prefix(s,plan,prior,tempo);
         if(group!=null){beginSeries(group);return;}
         tap(s,move);
     }

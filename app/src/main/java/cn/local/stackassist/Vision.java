@@ -52,10 +52,23 @@ final class Vision {
         final List<Tile> board = new ArrayList<>(), rack = new ArrayList<>();
         int h, rail, groups, inset;
         boolean gold, controls;
+        static final int REMOVE=1, UNDO=2, SHUFFLE=4;
         int spentMask;
+        static String toolNames(int mask) {
+            StringBuilder labels=new StringBuilder();
+            if((mask & REMOVE)!=0)labels.append("移出");
+            if((mask & UNDO)!=0)labels.append(labels.length()>0?"、撤回":"撤回");
+            if((mask & SHUFFLE)!=0)labels.append(labels.length()>0?"、洗牌":"洗牌");
+            return labels.toString();
+        }
+        String toolStatus(){
+            if(!controls)return "道具栏不完整";
+            if(spentMask==0)return "三个道具均亮";
+            return "已用"+toolNames(spentMask);
+        }
         boolean parked(Tile t) {
             // Cards placed just above the tray by the remove tool can re-centre after a tap.
-            return t!=null && (spentMask&1)!=0 && rail-t.y>=49 && rail-t.y<=73 &&
+            return t!=null && (spentMask&REMOVE)!=0 && rail-t.y>=49 && rail-t.y<=73 &&
                     Math.abs(t.x-300)<=88 && t.side>=66 && t.side<=82;
         }
         final List<Underlay.Hint> hints=new ArrayList<>();
@@ -296,15 +309,16 @@ final class Vision {
                         if(i<=x-32)left++;
                         if(i>=x+32)right++;
                     } else if(Math.abs(i-x)<=32){
-                        if(j>=rail+200 && r>=88 && r<162 && Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<31)text++;
-                        if(j<rail+204 && r>=87 && g>=61 && r<161 && g-b>26 && r-b>35)glyph++;
+                        if(j>=rail+200 && r>=69 && r<197 && Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<35)text++;
+                        if(j<rail+204 && r>=68 && g>=40 && r<196 && g-b>19 && r-b>27)glyph++;
                     }
                 }
-            if(blue>=115)continue;
-            // Require the two blue margins, a muted yellow icon and grey label.
-            // A missing control, dark overlay or solid rectangle cannot stand in for it.
-            if(dim<176 || left<37 || right<37 || text<4 || glyph<5)return false;
-            spent|=1<<k;
+            // A moderately dim button may still contain more than 115 bright
+            // blue samples. Match the two margins and both internal features first.
+            if(dim>=176 && left>=37 && right>=37) {
+                if(text<4 || glyph<5)return false;
+                spent|=1<<k;
+            } else if(blue<115)return false;
         }
         scan.spentMask=spent;
         return true;

@@ -30,7 +30,7 @@ final class Planner {
             if(tile!=null && !clears) after.add(tile);
         }
         boolean accepts(Scan before, Scan next) {
-            if(tile==null || !next.good() || before.h!=next.h || before.inset!=next.inset ||
+            if(tile==null || !next.good() || before.spentMask!=next.spentMask || before.h!=next.h || before.inset!=next.inset ||
                     Math.abs(before.rail-next.rail)>3 || !next.sameRack(after)) return false;
             // Existing playable tiles cannot disappear on a normal move, except the one picked.
             // Pause on a shuffle, dialog or screen replacement, even if the tray still matches.

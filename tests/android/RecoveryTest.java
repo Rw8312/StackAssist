@@ -211,4 +211,93 @@ public class RecoveryTest {
             System.out.println("Original mid-game frame: reopen and recovery both dispatch one carrot after two observations.");
         } finally {image.recycle();}
     }
+    private void toolFrame(int mask,int y,boolean pair)throws Exception{
+        Vision.Scan s=new Vision.Scan();
+        s.rail=900;s.h=1200;s.controls=true;s.spentMask=mask;s.groups=2;
+        for(int j=0;j<3;j++){
+            Vision.Tile t=new Vision.Tile(195+j*105,y,72,.98,new int[]{68});
+            t.group=1;
+            if(pair && j!=1)s.rack.add(t);else s.board.add(t);
+        }
+        Vision.Tile other=new Vision.Tile(300,720,72,.98,new int[]{168});
+        other.group=2;s.board.add(other);
+        h.handle.invoke(h.service,s,0);
+    }
+    @Test public void everyInitialToolStateCanStart()throws Exception{
+        for(int state=0;state<8;state++){
+            h.service.direct();int n=h.gestures();
+            toolFrame(state,363,true);assertEquals(n,h.gestures());
+            toolFrame(state,363,true);phase("TAP");assertEquals(n+1,h.gestures());
+            assertEquals(363,((Planner.Move)h.field("pending")).tile.y);
+        }
+    }
+    @Test public void everyNewToolCombinationInterruptsStaleVerification()throws Exception{
+        int transitions=0;
+        for(int from=0;from<8;from++)for(int to=0;to<8;to++) {
+            if(from==to || (to&from)!=from)continue;
+            h.service.direct();int n=h.gestures();
+            toolFrame(from,340,true);toolFrame(from,340,true);
+            phase("TAP");h.expect(n+1,1);phase("VERIFY");
+            toolFrame(to,340,false);
+            phase("WATCH");assertNull(h.field("pending"));assertNull(h.field("reader"));
+            assertNull(h.field("recent"));assertEquals(0,((AutoPlay)h.field("loop")).samples);
+            assertTrue(panel().label.getText().toString().contains(Vision.Scan.toolNames(to^from)));
+            toolFrame(to,531,false);assertEquals(n+1,h.gestures());
+            toolFrame(to,531,false);phase("TAP");assertEquals(n+2,h.gestures());
+            assertEquals(531,((Planner.Move)h.field("pending")).tile.y);
+            assertEquals(0,h.field("steps"));transitions++;
+        }
+        assertEquals(19,transitions);
+        System.out.println("19 tool transitions: old pending move discarded, first move replanned.");
+    }
+    @Test public void shuffleDuringSeriesResultDropsTheOldTargets()throws Exception{
+        h.send(4,true);h.send(4,true);phase("SERIES");
+        h.expect(1,1);h.waitMs(95);h.expect(2,1);phase("VERIFY");
+        toolFrame(Vision.Scan.SHUFFLE,350,false);
+        phase("WATCH");assertNull(h.field("batch"));assertEquals(0,h.field("steps"));
+        h.waitMs(819);assertEquals(0,DisplayHost.requests);
+        h.waitMs(1);assertEquals(1,DisplayHost.requests);
+        toolFrame(4,460,false);toolFrame(4,515,false);assertEquals(2,h.gestures());
+        toolFrame(4,515,false);phase("TAP");assertEquals(3,h.gestures());
+        assertEquals(515,((Planner.Move)h.field("pending")).tile.y);
+    }
+    @Test public void unconfirmedToolbarNeverDispatchesAndLevelCanReset()throws Exception{
+        toolFrame(7,340,true);
+        Vision.Scan unknown=new Vision.Scan();unknown.controls=false;
+        h.handle.invoke(h.service,unknown,0);
+        assertEquals(7,h.field("toolMask"));assertEquals(0,h.gestures());
+        toolFrame(0,340,true);
+        toolFrame(0,540,true);assertEquals(0,h.gestures());
+        toolFrame(0,540,true);assertEquals(1,h.gestures());
+        assertEquals(540,((Planner.Move)h.field("pending")).tile.y);
+    }
+    @Test public void allSpentOnSuppliedMidgameAfterInterruption()throws Exception{
+        String path=System.getenv("STACK_RESUME_SCREEN");Assume.assumeTrue(path!=null);
+        byte[] png=java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path));
+        Bitmap input=BitmapFactory.decodeByteArray(png,0,png.length);
+        Bitmap norm=Screens.normalize(input);input.recycle();
+        int[] raw=new int[Vision.W*norm.getHeight()];
+        norm.getPixels(raw,0,Vision.W,0,0,Vision.W,norm.getHeight());norm.recycle();
+        int rail=Vision.read(raw,raw.length/Vision.W).rail;
+        for(int mask:new int[]{1,3,5,7}){
+            int[] copy=raw.clone();
+            for(int j=1;j<=2;j++)if((mask&1<<j)!=0)
+                for(int y=rail+143;y<Math.min(copy.length/Vision.W,rail+250);y++)
+                    for(int x=56+184*j;x<=176+184*j;x++){
+                        int k=y*Vision.W+x;copy[k]=0xff000000|((copy[k]&0xfefefe)>>>1);
+                    }
+            h.service.direct();h.service.onInterrupt();phase("PAUSED");
+            restored();int n=h.gestures();
+            Vision.Frames stream=new Vision.Frames();
+            for(int i=0;i<2;i++){
+                Vision.Scan s=stream.read(copy,copy.length/Vision.W);
+                assertTrue(s.good() && s.controls);assertEquals(mask,s.spentMask);
+                assertEquals(11,s.board.size());assertEquals(4,s.rack.size());
+                h.handle.invoke(h.service,s,0);assertEquals(n+i,h.gestures());
+            }
+            phase("TAP");
+            Vision.Tile t=((Planner.Move)h.field("pending")).tile;
+            assertEquals(444,t.x,5);assertEquals(792,t.y,5);
+        }
+    }
 }

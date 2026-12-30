@@ -61,7 +61,8 @@ if not key.exists():
         '-storepass:env','STACK_PASS','-keyalg','RSA','-keysize','3072','-validity','7500',
         '-dname','CN=StackAssist Local Build')
     key.chmod(0o600)
-sdk_jar('apksigner','sign','--ks',key,'--ks-pass','env:STACK_PASS','--v4-signing-enabled','false',
+sdk_jar('apksigner','sign','--ks',key,'--ks-pass','env:STACK_PASS',
+        '--v2-signing-enabled','true','--v3-signing-enabled','true','--v4-signing-enabled','false',
         '--out',out,work/'aligned.apk')
 sdk_jar('apksigner','verify','--verbose','--print-certs',out)
 print(out)
