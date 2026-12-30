@@ -119,21 +119,18 @@ public class StartTest {
             System.out.println("OS generation "+count+" simultaneous pointers, "+samples.size()+" frames, 0..48ms");
         }
     }
-    private android.widget.Switch findSwitch(View v) {
-        if(v instanceof android.widget.Switch && "多指同点".contentEquals(v.getContentDescription()))return (android.widget.Switch)v;
-        if(v instanceof ViewGroup) for(int i=0;i<((ViewGroup)v).getChildCount();i++) {
-           android.widget.Switch child=findSwitch(((ViewGroup)v).getChildAt(i));if(child!=null)return child;
-        }
-        return null;
-    }
-    @Test public void togglePreference() throws Exception {
+    @Test public void inputPreference() throws Exception {
         ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup();
         MainActivity m=controller.get();
-        android.widget.Switch multi=findSwitch(m.findViewById(android.R.id.content));
-        assertTrue(multi.isChecked());multi.performClick();
-        assertFalse(m.getSharedPreferences("local",0).getBoolean("multi",true));
+        View root=m.findViewById(android.R.id.content);
+        assertTrue(find(root,"推演连点").isSelected());
+        for(String style:new String[]{"多指同点","逐张点击","推演连点","多指同点"}){
+            assertTrue(find(root,style).performClick());
+            assertTrue(find(root,style).isSelected());
+        }
+        assertEquals(1,m.getSharedPreferences("local",0).getInt("input32",-1));
         controller.recreate();
-        assertFalse(findSwitch(controller.get().findViewById(android.R.id.content)).isChecked());
+        assertTrue(find(controller.get().findViewById(android.R.id.content),"多指同点").isSelected());
         controller.pause().stop().destroy();
     }
 }

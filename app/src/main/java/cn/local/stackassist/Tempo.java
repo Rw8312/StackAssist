@@ -17,6 +17,7 @@ final class Tempo {
     }
     final Mode mode;
     private int floor,penalty,streak;
+    private int pauseExtra,limited,singles,losses;
     private long began=-1, sum;
     private int verified;
     Tempo(Mode m){mode=m;floor=m.gap;}
@@ -40,7 +41,29 @@ final class Tempo {
             sum+=now-began;verified+=count;
         }
         began=-1;
-        if(++streak>=3){penalty=Math.max(0,penalty-35);streak=0;}
+        if(singles>0)singles--;else if(limited>0)limited--;
+        if(++streak>=3){
+            penalty=Math.max(0,penalty-35);pauseExtra=Math.max(0,pauseExtra-10);
+            losses=0;streak=0;
+        }
+    }
+    // Independent OS gestures. The delay starts when Android finishes
+    // delivering the previous tap, not when the request was submitted.
+    int quiet(boolean nextSet){
+        return (mode==Mode.FAST?(nextSet?108:44):(nextSet?155:85))+pauseExtra;
+    }
+    int settleSequence(boolean reveal){
+        return (mode==Mode.FAST?(reveal?240:310):mode.clear)+penalty;
+    }
+    int groupLimit(){
+        if(singles>0 || mode==Mode.STEADY)return 0;
+        return mode==Mode.FAST && limited==0?2:1;
+    }
+    void missed(boolean empty){
+        slow();
+        pauseExtra=Math.min(100,pauseExtra+32);
+        limited=3;
+        if(++losses>=2 || empty)singles=3;
     }
     void start(long now){if(began<0)began=now;}
     String label(){

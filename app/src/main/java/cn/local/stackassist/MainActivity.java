@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
         ui.add(brand,ui.text("叠牌助手 3",23,INK,true),0);
-        ui.add(brand,ui.text("羊了个羊  ·  3.1 多指版",12,MUTED,false),3);
+        ui.add(brand,ui.text("羊了个羊  ·  3.2 连点版",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
         status.setPadding(ui.dp(9),ui.dp(6),ui.dp(9),ui.dp(6));
@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
         ui.add(page,head,0);
         LinearLayout hero=panel(DARK);
         ui.add(hero,ui.text("自动选牌",22,WHITE,true),0);
-        ui.add(hero,ui.text("进入竖屏对局后自动开始。每次点击后核对亮牌和槽位，画面不稳时自动减速。",14,0xffd6ece6,false),8);
+        ui.add(hero,ui.text("进入竖屏对局后自动开始。先推演可消的亮牌，连点结束后再核对。",14,0xffd6ece6,false),8);
         launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
         ui.add(hero,launch,18);
         ui.add(hero,ui.button("仅开启预览浮窗",0xff255b50,WHITE,14,42,v->{
@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
         });
         ui.add(page,strategy,14);
         ui.add(page,ui.text("使用提示",15,INK,true),21);
-        ui.add(page,ui.text("浮窗显示已确认步骤的平均耗时。点「停止」暂停，点 × 退出。若进入对局后仍在等待，可点浮窗「自动」。",13,MUTED,false),8);
+        ui.add(page,ui.text("浮窗显示推演张数和已确认的平均用时。点「停止」暂停，点 × 退出。若进入对局后仍在等待，可点浮窗「自动」。",13,MUTED,false),8);
         ui.add(page,ui.text("识别时读取前台窗口和屏幕，可代你点击。仅在本机处理，无联网权限，不保存截图。自动操作可能违反游戏规则，请自行确认。",13,MUTED,false),9);
         ui.add(page,ui.button("管理无障碍服务",0xffe6ece7,GREEN,14,44,v->openSettings()),14);
         setContentView(scroll);
@@ -113,18 +113,36 @@ public final class MainActivity extends Activity {
             ui.flex(track,b,0);options[i]=b;
         }
         setSpeed(options,detail,prefs.getInt("speed",0));
-        LinearLayout fingers=ui.row(false);
-        ui.flex(fingers,ui.text("多指同点",16,INK,true),0);
-        Switch multi=new Switch(this);
-        multi.setContentDescription("多指同点");
-        multi.setChecked(prefs.getBoolean("multi",true));
-        multi.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("multi",on).apply());
-        fingers.addView(multi);ui.add(card,fingers,14);
-        ui.add(card,ui.text("极速或均衡下，同图亮牌能直接三消时尝试双指或三指。槽位紧张、需要翻牌或检测到漏点时改用单指。",13,MUTED,false),5);
+        ui.add(card,ui.text("出牌方式",16,INK,true),16);
+        LinearLayout inputs=ui.row(false);
+        inputs.setBackground(ui.bg(0xffedf2ee,15));inputs.setPadding(d,d,d,d);
+        ui.add(card,inputs,10);
+        TextView hint=ui.text("",13,MUTED,false);
+        ui.add(card,hint,8);
+        TextView[] styles=new TextView[3];
+        String[] labels={"推演连点","多指同点","逐张点击"};
+        for(int i=0;i<styles.length;i++){
+            final int idx=i;
+            TextView b=ui.button(labels[i],0,GREEN,14,42,v->{
+                prefs.edit().putInt("input32",idx).apply();
+                setInput(styles,hint,idx);
+            });
+            b.setPadding(0,0,0,0);b.setSingleLine(true);
+            styles[idx]=b;ui.flex(inputs,b,0);
+        }
+        setInput(styles,hint,prefs.getInt("input32",0));
         ui.add(page,card,14);
     }
-    private void setSpeed(TextView[] buttons,TextView detail,int which) {
-        int index=Tempo.Mode.of(which).ordinal();
+    private void setInput(TextView[] buttons,TextView detail,int index){
+        if(index<0 || index>=buttons.length)index=0;
+        markChoice(buttons,index);
+        detail.setText(new String[]{
+            "每次只按一处，组内不等截图。极速最多连点两组，均衡最多一组。漏点后自动放慢。",
+            "尝试同时点两张或三张。若只收到部分触点，本轮改用推演连点。",
+            "每点一张都读取一次新画面，适合动画慢或容易漏点的设备。"
+        }[index]);
+    }
+    private void markChoice(TextView[] buttons,int index) {
         for(int i=0;i<buttons.length;i++){
             TextView item=buttons[i];
             boolean selected=i==index;
@@ -133,10 +151,14 @@ public final class MainActivity extends Activity {
             item.setBackground(ui.bg(selected?GREEN:0,12));
             item.setContentDescription(item.getText()+(selected?"，已选":""));
         }
+    }
+    private void setSpeed(TextView[] buttons,TextView detail,int which) {
+        int index=Tempo.Mode.of(which).ordinal();
+        markChoice(buttons,index);
         detail.setText(new String[]{
-            "普通局面核对成功就继续。换肤、槽位紧张或牌面异常时增加复核。",
+            "结果符合推演就继续。换肤、槽位紧张或画面不稳时增加复核。",
             "平时快速点击，三消后多看一帧，适合消除动画较慢的手机。",
-            "沿用 2.0 的出牌节奏。每次点击后都等到两帧稳定再继续。"
+            "稳妥档始终逐张点击，等两帧稳定后再继续。"
         }[index]);
     }
     private String modeDescription(boolean safe) {
@@ -168,7 +190,7 @@ public final class MainActivity extends Activity {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌，可同时点两张或三张。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }
@@ -192,6 +214,8 @@ public final class MainActivity extends Activity {
         if(!"content".equals(uri.getScheme())) {say("请选择本机图片");return;}
         trial.setEnabled(false);trial.setText("分析中");
         boolean safe=prefs.getBoolean("safe",false);
+        final int style=prefs.getInt("input32",0);
+        final Tempo tempo=new Tempo(Tempo.Mode.of(prefs.getInt("speed",0)));
         new Thread(()->{
             try{
                 Bitmap source=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,src)->{
@@ -203,7 +227,13 @@ public final class MainActivity extends Activity {
                 Bitmap image=Screens.normalize(source); source.recycle();
                 Vision.Scan scan=Screens.read(image);
                 Planner.Move move=Planner.plan(scan,safe);
-                if(scan.good()) Screens.mark(new Canvas(image),scan,move.tile,true);
+                // Static preview only. The service requires a distinct prior camera frame.
+                MultiTap route=style==0?LookAhead.plan(scan,move,scan,tempo.groupLimit()):null;
+                if(scan.good()){
+                    Canvas canvas=new Canvas(image);
+                    Screens.mark(canvas,scan,route==null?move.tile:null,true);
+                    if(route!=null)Screens.order(canvas,route);
+                }
                 runOnUiThread(()->{
                     if(isDestroyed() || isFinishing()){image.recycle();return;}
                     resetTrial();
@@ -213,7 +243,8 @@ public final class MainActivity extends Activity {
                     v.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     int pad=ui.dp(10);v.setPadding(pad,pad,pad,0);
                     AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title)
-                        .setMessage(move.reason+(move.tile==null?"":"。橙圈是建议首点，同号表示同图案。"))
+                        .setMessage(route==null?move.reason+(move.tile==null?"":"。橙圈是建议首点，同号表示同图案。"):
+                            route.description()+"，预计槽内剩 "+route.after.size()+" 张。橙色数字是连点顺序，绿色编号表示图案。")
                         .setView(v).setPositiveButton("完成",null).create();
                     dialog.setOnDismissListener(d->v.setImageDrawable(null));
                     dialog.show();

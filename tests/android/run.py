@@ -4,7 +4,7 @@ import os, shutil, subprocess, tempfile, sys
 here=Path(__file__).resolve().parent
 root=here.parents[1]
 compiler=['javac'] if shutil.which('javac') else ['java','-m','jdk.compiler/com.sun.tools.javac.Main']
-if len(sys.argv)!=2:sys.exit('Usage: python3 tests/android/run.py DIRECTORY_OF_TEST_JARS')
+if len(sys.argv) not in (2,3):sys.exit('Usage: python3 tests/android/run.py DIRECTORY_OF_TEST_JARS [OTHER_BUILT_PROJECT]')
 jars=Path(sys.argv[1]).resolve()
 apk=root/'build/StackAssist.apk'
 classes=root/'build/classes.jar'
@@ -21,6 +21,14 @@ with tempfile.TemporaryDirectory() as d:
     properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
     cp=os.pathsep.join(map(str,[t,classes,*sorted(jars.glob('*.jar'))]))
     subprocess.run(compiler+['-proc:none','-encoding','UTF-8','-cp',cp,'-d',d,*sorted(here.glob('*.java'))],check=True)
-    subprocess.run(['java','-Xmx1024m','-Drobolectric.usePreinstrumentedJars=false','-Drobolectric.offline=true',
+    if len(sys.argv)==3:
+        other=Path(sys.argv[2]).resolve()
+        values['android_resource_apk']=other/'build/StackAssist.apk'
+        values['android_merged_manifest']=other/'app/src/main/AndroidManifest.xml'
+        values['android_merged_resources']=other/'app/src/main/res'
+        properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
+        cp=cp.replace(str(classes),str(other/'build/classes.jar'))
+    cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.SingleInputTest']
+    subprocess.run(['java','-Xmx1024m' ,'-Drobolectric.usePreinstrumentedJars=false','-Drobolectric.offline=true',
         '-Drobolectric.dependency.dir='+str(jars),'-cp',cp,'org.junit.runner.JUnitCore',
-        'cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest'],check=True)
+        *(cases if len(sys.argv)==2 else cases[-1:])],check=True)

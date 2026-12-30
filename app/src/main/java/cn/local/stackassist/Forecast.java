@@ -20,7 +20,7 @@ final class Forecast {
     final int[] picked;
     int stamp;
     int bestCost;
-    Tile first;
+    Tile first,partner;
     double best=Double.NEGATIVE_INFINITY;
     Forecast(Scan s,int[] held,int[] seen) {
         scan=s;this.held=held;this.seen=seen;occupied=s.rack.size();visible=s.board.size();
@@ -47,7 +47,7 @@ final class Forecast {
             if(need>0 && options.size()>=need && need<=7-occupied)choose(id,options,0,0,need);
         }
         if(first==null)return null;
-        return new Planner.Move(scan,first,"解锁下层 · 预计 "+bestCost+" 步三消");
+        return new Planner.Move(scan,first,"解锁下层 · 预计 "+bestCost+" 步三消",partner);
     }
     void choose(int id,List<Integer> options,int start,int used,int need){
         if(used==need){evaluate(id,need);return;}
@@ -81,6 +81,16 @@ final class Forecast {
         double score=held[id]*39-cost*30-covered*6+confidence*40+quality/cost+utility[opening]*.3;
         if(score>best) {
             best=score; first=scan.board.get(opening);bestCost=cost;
+            partner=null;
+            // Only a single well supported hint with two necessary exposed
+            // blockers. Do not enqueue any card that would be revealed.
+            if(covered==1 && confidence>=.88 && occupied<=2 && cost+occupied<=6){
+                for(int n=0;n<need;n++)if(goal[n]>=visible){
+                    int[] pair=scan.hints.get(goal[n]-visible).blockers;
+                    if(pair.length==2 && (pair[0]==opening || pair[1]==opening))
+                        partner=scan.board.get(pair[0]==opening?pair[1]:pair[0]);
+                }
+            }
         }
     }
 }
