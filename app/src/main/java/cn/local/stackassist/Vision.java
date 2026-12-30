@@ -1,0 +1,291 @@
+package cn.local.stackassist;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** Stateless outside one capture. Uses normalized screen coordinates; no template files. */
+final class Vision {
+    static final int W = 600;
+    static final int N = 14;
+    static final double MATCH = 22.5;
+    static final int CARD = 72, SLOT = 77;
+
+    static final class Tile {
+        final int x,y,side;
+        final int[] patch;
+        final double fit;
+        int group;
+        double uncover;
+        Tile(int x, int y, int side, double fit, int[] patch) {
+            this.x = x; this.y = y; this.side = side; this.fit = fit; this.patch = patch;
+        }
+        double distance(Tile other) {
+            int d=0;
+            for(int i=0; i<patch.length; ++i) d += Math.abs(patch[i]-other.patch[i]);
+            double raw=(double)d/patch.length;
+            if(raw<10 || raw>38 || patch.length!=N*N*3) return raw;
+            double best=raw;
+            // A one-cell offset handles small animation/rim differences.
+            for(int v=-1;v<=1;v++) for(int u=-1;u<=1;u++) {
+                if(u==0 && v==0) continue;
+                int diff=0;
+                for(int y=Math.max(-v,0);y<N-Math.max(0,v);y++) {
+                    int start=(y*N+Math.max(0,-u))*3;
+                    int end=(y*N+N-Math.max(0,u))*3;
+                    for(int k=start;k<end;k++)
+                        diff+=Math.abs(patch[k]-other.patch[k+3*(v*N+u)]);
+                }
+                best=Math.min(best,(double)diff/((N-Math.abs(v))*(N-Math.abs(u))*3)+1.75);
+            }
+            return best;
+        }
+        boolean sameIcon(Tile other) { return distance(other) <= MATCH; }
+    }
+
+    static final class Scan {
+        final List<Tile> board = new ArrayList<>(), rack = new ArrayList<>();
+        int h, rail, groups;
+        String error;
+        Scan fail(String message) { error=message; return this; }
+        boolean good() { return error==null; }
+
+        // Order can change as the game inserts the new tile next to a matching one.
+        boolean sameRack(List<Tile> expected) {
+            if(expected.size()!=rack.size()) return false;
+            return match(0, 0, expected);
+        }
+        private boolean match(int i, int mask, List<Tile> expected) {
+            if(i==rack.size()) return true;
+            for(int j=0; j<rack.size(); ++j) {
+                if((mask & (1<<j))==0 && rack.get(i).sameIcon(expected.get(j))
+                        && match(i+1,mask|(1<<j),expected)) return true;
+            }
+            return false;
+        }
+        boolean samePosition(Scan ref) {
+            if(ref==null || !good() || !ref.good() || h!=ref.h || Math.abs(rail-ref.rail)>3 ||
+                    board.size()!=ref.board.size() || !sameRack(ref.rack)) return false;
+            for(Tile t:ref.board) {
+                boolean found=false;
+                for(Tile p:board) if(Math.abs(t.x-p.x)<=5 && Math.abs(t.y-p.y)<=5 && t.sameIcon(p)) {
+                    found=true; break;
+                }
+                if(!found) return false;
+            }
+            return true;
+        }
+    }
+
+    private final int[] pixels;
+    private final int h;
+    private final byte[] cream, edge, wood;
+    private final Scan scan=new Scan();
+    private Vision(int[] data, int height) {
+        pixels=data; h=height; scan.h=h;
+        cream=new byte[W*h]; edge=new byte[W*h]; wood=new byte[W*h];
+    }
+
+    static Scan read(int[] pixels, int height) {
+        if(height<850 || height>1660 || pixels.length!=height*W)
+            return new Scan().fail("请使用完整竖屏画面");
+        return new Vision(pixels,height).run();
+    }
+
+    private Scan run() {
+        int grass=0, margins=0;
+        for(int i=0;i<pixels.length;i++) {
+            int c=pixels[i],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+            if(g>=218 && r>=134 && r<=228 && g-r>=25 && g-b>=62 && b>=77) {
+                ++grass;
+                if(i%W<38 || i%W>=W-38) margins++;
+            }
+            if(r>=216 && g>=219 && b>=152 && g-r<34 && r-b<101) cream[i]=1;
+            if(r<173 && g<173 && b<152) edge[i]=1;
+            if(r>73 && r<237 && g>35 && g<176 && r-g>21 && g-b>18 && b<109) wood[i]=1;
+        }
+        if(grass<W*h*.105 || margins<76*h*.18)
+            return scan.fail("未识别到绿色游戏背景");
+        int rail=findRack();
+        if(rail<0) return scan.fail("未找到完整的木质七格槽");
+        scan.rail=rail;
+        boolean space=false;
+        for(int i=0;i<7;i++) {
+            int x=W/2+Math.round((i-3)*77.2f), y=rail+47;
+            int brown=0;
+            for(int dy=-26;dy<=26;dy+=4) for(int dx=-26;dx<=26;dx+=4)
+                brown+=wood[(y+dy)*W+x+dx];
+            if(brown>=172) { space=true; continue; }
+            if(space) return scan.fail("槽位不连续，请等动画结束");
+            Tile t=tileAt(x,y,SLOT,false);
+            if(t==null) return scan.fail("第 "+(i+1)+" 格不清晰");
+            scan.rack.add(t);
+        }
+        if(scan.rack.size()>=7) return scan.fail("卡槽已满");
+        // Gather square candidates. A dark rim plus four pale edges excludes buried tiles.
+        ArrayList<Tile> candidates=new ArrayList<>();
+        collect(CARD,60,rail-5,2,candidates);
+        // A tutorial can enlarge the first tile. Search these only in sparse layouts.
+        if(candidates.size()<100) {
+            collect(86,94,rail-5,3,candidates);
+            collect(98,94,rail-5,3,candidates);
+        }
+        candidates.sort(Comparator.comparingDouble((Tile a)->a.fit).reversed());
+        for(Tile t:candidates) {
+            boolean overlap=false;
+            for(Tile p:scan.board) {
+                int gap=(int)((p.side+t.side)*.43);
+                if(Math.abs(p.x-t.x)<gap && Math.abs(p.y-t.y)<gap) {overlap=true;break;}
+            }
+            if(!overlap) scan.board.add(t);
+        }
+        if(scan.board.isEmpty()) return scan.fail("未找到可点击的亮牌");
+        if(scan.board.size()>72) return scan.fail("亮牌数量异常");
+        scan.board.sort(Comparator.comparingInt((Tile t)->t.y).thenComparingInt(t->t.x));
+        for(Tile t:scan.board) t.uncover=coverage(t);
+        if(!classify()) return scan.fail("图案相似，暂缓点击");
+        return scan;
+    }
+
+    private int findRack() {
+        int[] lines=new int[h];
+        for(int y=(int)(h*.52); y<h;y++)
+            for(int x=34;x<W-34;x+=2) lines[y]+=wood[y*W+x];
+        for(int y=(int)(h*.52);y<=h-123;y++) {
+            if(lines[y]<208 || lines[y+2]<211) continue;
+            int base=0;
+            for(int i=96;i<=113;i++) base=Math.max(base,lines[y+i]);
+            if(base<177) continue;
+            int posts=0;
+            for(int d=7;d<=96;d+=4)
+                for(int x:new int[]{19,22,577,580}) posts+=wood[(y+d)*W+x];
+            if(posts<39) continue;
+            return y;
+        }
+        return -1;
+    }
+
+    private void collect(int s,int top,int bottom,int step,List<Tile> out) {
+        final int d=(int)(s*.374), half=s/2;
+        for(int y=top+half;y<bottom-half;y+=step) {
+            for(int x=half+2;x<W-half-2;x+=step) {
+                int off=y*W+x;
+                int corners=cream[off-d*W-d]+cream[off-d*W+d]+cream[off+d*W-d]+cream[off+d*W+d];
+                if(corners<2) continue;
+                Tile tile=tileAt(x,y,s,true);
+                if(tile!=null) { out.add(tile); x+=s/6; }
+            }
+        }
+    }
+
+    // Locate each stroke independently, allowing for raster rounding and JPEG fringes.
+    private int stroke(int at, int inward, int tangent, int s, int spread) {
+        int best=-1, delta=0;
+        for(int shift=-spread;shift<=spread;shift++) {
+            int p=at+inward*shift;
+            int score=0;
+            for(int n=-6;n<=6;n++) {
+                int j=p+tangent*(n*s/16);
+                score+=edge[j]*4+cream[j+inward*5]*2+cream[j+inward*4];
+            }
+            score=score*4-Math.abs(shift);
+            if(score>best){ best=score; delta=shift; }
+        }
+        return (best<<8)+(delta+32);
+    }
+    private Tile tileAt(int x,int y,int s,boolean board) {
+        int mid=y*W+x, half=s/2, pad=board?4:6;
+        if(x<half+pad || x>=W-half-pad || y<half+pad || y>=h-half-pad) return null;
+        int d=half-Math.max(6,s/13);
+        if(board) {
+            int a=0,b=0,c=0,e=0;
+            for(int i=-5;i<=5;i++){
+                int u=i*s/13;
+                a+=cream[mid-d*W+u]; b+=cream[mid+d*W+u];
+                c+=cream[mid+u*W-d]; e+=cream[mid+u*W+d];
+            }
+            if(b<3 || c<4 || e<4 || b+c+e<20 || (s>CARD && a<5)) return null;
+        }
+        int l=stroke(mid-half,1,W,s,pad),r=stroke(mid+half,-1,W,s,pad);
+        int t=stroke(mid-half*W,W,1,s,board && s==CARD?10:pad),b=stroke(mid+half*W,-W,1,s,pad);
+        int sum=(l>>8)+(r>>8)+(t>>8)+(b>>8);
+        if(Math.min(Math.min(l,r),Math.min(t,b))>>8 < (board?157:122) ||
+                sum<(board?(s==CARD?960:1180):925)) return null;
+        int left=x-half+(l&255)-32,right=x+half-(r&255)+32;
+        int top=y-half+(t&255)-32,bottom=y+half-(b&255)+32;
+        int width=right-left,height=bottom-top;
+        if(width<s-5 || height<s-13 || height>s+7 || width>s+6 || height>width+7) return null;
+        // The green foot of the tile above can hide the top 10% without covering the icon.
+        if (board && s==CARD && height<Math.max(width-3,CARD-4)) { top=bottom-CARD; height=CARD; }
+        if(Math.abs(width-height)>8) return null;
+        int cx=(left+right+1)/2, cy=(top+bottom+1)/2;
+        int size=(width+height+1)/2;
+        int[] desc=describe(cx,cy,size);
+        if(desc==null) return null;
+        return new Tile(cx,cy,size,sum/1456.0-.006*(Math.abs(s-width)+Math.abs(s-height)),desc);
+    }
+
+    // Area averages, including colour, distinguish cards without shipping any game artwork.
+    private int[] describe(int x,int y,int s) {
+        int[] a=new int[N*N*3]; int k=0, ink=0;
+        float z=.84f*s/N;
+        for(int row=0;row<N;row++) for(int col=0;col<N;col++) {
+            int r=0,g=0,b=0;
+            for(int v=0;v<4;v++) for(int u=0;u<4;u++) {
+                int ax=Math.round(x+(col-N/2+(u+.5f)/4)*z);
+                int ay=Math.round(y+(row-N/2+(v+.5f)/4)*z);
+                int p=pixels[ay*W+ax];
+                r+=(p>>16)&255; g+=(p>>8)&255; b+=p&255;
+            }
+            if(r/16<207 || g/16<203 || b/16<141) ++ink;
+            a[k++]=r/16;a[k++]=g/16;a[k++]=b/16;
+        }
+        return ink<21 || ink>187 ? null : a;
+    }
+
+    private boolean classify() {
+        List<Tile> all=new ArrayList<>(scan.rack);
+        all.addAll(scan.board);
+        for(int i=0;i<all.size();++i) {
+            Tile tile=all.get(i);
+            int group=0;
+            for(int j=0;j<i;++j) {
+                Tile other=all.get(j);
+                if(tile.sameIcon(other)) {
+                    if(group!=0 && group!=other.group) {
+                        int old=other.group;
+                        for(int k=0;k<i;k++) if(all.get(k).group==old) all.get(k).group=group;
+                    }
+                    group=other.group;
+                }
+            }
+            tile.group=group>0?group:++scan.groups;
+        }
+        for(int i=0;i<all.size();i++) for(int j=0;j<i;j++) {
+            Tile a=all.get(i),b=all.get(j);
+            if(a.group==b.group && a.distance(b)>MATCH+4) return false;
+        }
+        int[] freq=new int[scan.groups+1];
+        for(Tile t:scan.rack) if(++freq[t.group]>2) return false;
+        return true;
+    }
+
+    // Estimate how much of the next layer is present around each card.
+    private double coverage(Tile t) {
+        double count=0;
+        for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
+            if(i==0 && j==0) continue;
+            int x=t.x+i*47,y=t.y+j*47+(j>0?6:0);
+            if(x<8 || x>=W-8 || y<8 || y>scan.rail-10) continue;
+            boolean occupied=false;
+            for(Tile p:scan.board) if(Math.abs(p.x-x)<p.side*.52 && Math.abs(p.y-y)<p.side*.55)
+                { occupied=true;break; }
+            if(occupied) continue;
+            int dark=0;
+            for(int dy=-6;dy<=6;dy+=3) for(int dx=-6;dx<=6;dx+=3)
+                dark+=edge[(y+dy)*W+x+dx];
+            count+=Math.min(dark/18.0,1)*(i*j==0?1:.6);
+        }
+        return count;
+    }
+}

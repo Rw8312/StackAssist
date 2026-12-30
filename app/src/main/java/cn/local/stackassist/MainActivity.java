@@ -1,0 +1,171 @@
+package cn.local.stackassist;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.ImageDecoder;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import static cn.local.stackassist.Ui.*;
+
+public final class MainActivity extends Activity {
+    private static final int PICK=41;
+    private Ui ui;
+    private TextView status, launch, trial;
+    private SharedPreferences prefs;
+    private final Runnable sync=this::refresh;
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        ui=new Ui(this); prefs=getSharedPreferences("local",MODE_PRIVATE);
+        getWindow().setDecorFitsSystemWindows(false);
+        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true);
+        scroll.setBackgroundColor(PAPER);
+        LinearLayout page=ui.row(true);
+        page.setPadding(ui.dp(19),ui.dp(22),ui.dp(19),ui.dp(28));
+        scroll.addView(page,new ScrollView.LayoutParams(-1,-2));
+        scroll.setOnApplyWindowInsetsListener((v,insets)->{
+            Insets p=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(p.left,p.top,p.right,p.bottom); return WindowInsets.CONSUMED;
+        });
+        LinearLayout head=ui.row(false);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
+        head.addView(logo,ui.dp(46),ui.dp(46));
+        LinearLayout brand=ui.row(true);
+        ui.add(brand,ui.text("叠牌助手",23,INK,true),0);
+        ui.add(brand,ui.text("微信小游戏  /  羊了个羊",12,MUTED,false),3);
+        ui.flex(head,brand,12);
+        status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
+        status.setPadding(ui.dp(9),ui.dp(6),ui.dp(9),ui.dp(6));
+        status.setOnClickListener(v->openSettings());head.addView(status);
+        ui.add(page,head,0);
+        LinearLayout hero=panel(DARK);
+        ui.add(hero,ui.text("先认牌，再出手",22,WHITE,true),0);
+        ui.add(hero,ui.text("在竖屏对局里点「识别」。橙圈标出下一张，相同数字代表同一类牌。",14,0xffd6ece6,false),8);
+        launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
+        ui.add(hero,launch,18);
+        ui.add(page,hero,21);
+        LinearLayout trialBox=panel(WHITE);
+        LinearLayout links=ui.row(false);
+        ui.flex(links,ui.text("截图试识别",17,INK,true),0);
+        trial=ui.button("选择截图",MINT,GREEN,14,42,v->pick());
+        links.addView(trial); ui.add(trialBox,links,0);
+        ui.add(trialBox,ui.text("无需开启权限。选择一张包含底部七格槽的完整对局截图，只预览，不点击。",13,MUTED,false),8);
+        ui.add(page,trialBox,14);
+        LinearLayout strategy=panel(WHITE);
+        LinearLayout row=ui.row(false);
+        ui.flex(row,ui.text("只点能凑齐的牌",16,INK,true),0);
+        Switch mode=new Switch(this); mode.setContentDescription("只点能凑齐的牌");
+        mode.setChecked(prefs.getBoolean("safe",false));
+        row.addView(mode); ui.add(strategy,row,0);
+        TextView detail=ui.text(modeDescription(mode.isChecked()),13,MUTED,false);
+        ui.add(strategy,detail,7);
+        mode.setOnCheckedChangeListener((v,on)->{
+            prefs.edit().putBoolean("safe",on).apply(); detail.setText(modeDescription(on));
+        });
+        ui.add(page,strategy,14);
+        ui.add(page,ui.text("使用提示",15,INK,true),21);
+        ui.add(page,ui.text("浮窗里选「单步」只点一张，选「自动」会连续判断。点「停止」可随时暂停，点 × 关闭浮窗。",13,MUTED,false),8);
+        ui.add(page,ui.text("识别时读取前台窗口和屏幕，可代你点击。仅在本机处理，无联网权限，不保存截图。自动操作可能违反游戏规则，请自行确认。",13,MUTED,false),9);
+        ui.add(page,ui.button("管理无障碍服务",0xffe6ece7,GREEN,14,44,v->openSettings()),14);
+        setContentView(scroll);
+    }
+    private String modeDescription(boolean safe) {
+        return safe?"只在亮牌和槽内已有三张同图案时行动。没有确定的组合就暂停。":
+                "优先三消。没有现成组合时会尝试翻开下层，已有 5 张且无法凑齐时暂停。探牌可能失败。";
+    }
+    private LinearLayout panel(int color) {
+        LinearLayout p=ui.row(true);p.setBackground(ui.bg(color,21));
+        int d=ui.dp(17);p.setPadding(d,d,d,d);return p;
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        refresh(); status.postDelayed(sync,800);
+    }
+    @Override protected void onPause() {
+        status.removeCallbacks(sync); super.onPause();
+    }
+    private void refresh() {
+        boolean connected=AssistService.active!=null;
+        status.setText(connected?"已连接":"未开启");status.setTextColor(connected?GREEN:0xff805020);
+        status.setBackground(ui.bg(connected?MINT:0xffffe9c9,24));
+        launch.setText(connected?"显示浮窗并打开微信":"开启无障碍服务");
+    }
+    private void openSettings() {
+        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手"); }
+    }
+    private void startAssistant() {
+        AssistService service=AssistService.active;
+        if(service==null) {
+            new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手用前台窗口信息核对微信，在你点「识别」后分析当前画面，只有选择单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手」并开启。用完可随时关闭服务。")
+                .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
+            return;
+        }
+        if(!service.showPanel()) {say("浮窗创建失败，请检查无障碍服务");return;}
+        try {
+            Intent wechat=getPackageManager().getLaunchIntentForPackage(AssistService.WECHAT);
+            if(wechat!=null){startActivity(wechat);return;}
+        } catch(RuntimeException ignored) { }
+        say("请手动打开微信，进入游戏后点识别");
+    }
+    private void pick() {
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        try{ startActivityForResult(i,PICK); }
+        catch(RuntimeException e){ say("无法打开系统图片选择器"); }
+    }
+    private void say(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK || result!=RESULT_OK || data==null || data.getData()==null) return;
+        Uri uri=data.getData();
+        if(!"content".equals(uri.getScheme())) {say("请选择本机图片");return;}
+        trial.setEnabled(false);trial.setText("分析中");
+        boolean safe=prefs.getBoolean("safe",false);
+        new Thread(()->{
+            try{
+                Bitmap source=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,src)->{
+                    int width=info.getSize().getWidth(),height=info.getSize().getHeight();
+                    if(width<220 || height<1.41*width || height>2.77*width) throw new IllegalArgumentException();
+                    decoder.setTargetSize(Vision.W,Math.round(height*(float)Vision.W/width));
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                });
+                Bitmap image=Screens.normalize(source); source.recycle();
+                Vision.Scan scan=Screens.read(image);
+                Planner.Move move=Planner.plan(scan,safe);
+                if(scan.good()) Screens.mark(new Canvas(image),scan,move.tile,true);
+                runOnUiThread(()->{
+                    if(isDestroyed() || isFinishing()){image.recycle();return;}
+                    resetTrial();
+                    String title=scan.good()?"亮牌 "+scan.board.size()+" 张  ·  槽内 "+scan.rack.size()+"/7":"暂时无法识别";
+                    ImageView v=new ImageView(this);v.setImageBitmap(image);v.setAdjustViewBounds(true);
+                    v.setMaxHeight((int)(getResources().getDisplayMetrics().heightPixels*.55));
+                    v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    int pad=ui.dp(10);v.setPadding(pad,pad,pad,0);
+                    AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title)
+                        .setMessage(move.reason+(move.tile==null?"":"。橙圈是建议点击的位置。"))
+                        .setView(v).setPositiveButton("完成",null).create();
+                    dialog.setOnDismissListener(d->v.setImageDrawable(null));
+                    dialog.show();
+                });
+            } catch(Exception|OutOfMemoryError e) {
+                runOnUiThread(()->{if(!isDestroyed()){resetTrial();say("请使用竖屏完整截图");}});
+            }
+        },"LocalPreview").start();
+    }
+    private void resetTrial(){trial.setEnabled(true);trial.setText("选择截图");}
+}

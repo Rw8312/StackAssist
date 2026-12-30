@@ -1,0 +1,78 @@
+package cn.local.stackassist;
+
+import java.util.ArrayList;
+import java.util.List;
+import cn.local.stackassist.Vision.Scan;
+import cn.local.stackassist.Vision.Tile;
+
+/** Plans one physical tap. Hidden tiles never count as guaranteed moves. */
+final class Planner {
+    static final class Move {
+        final Tile tile;
+        final String reason;
+        final List<Tile> after = new ArrayList<>();
+        final boolean clears;
+        Move(Scan scan, Tile tile, String reason) {
+            this.tile=tile; this.reason=reason;
+            int matching=0;
+            if(tile!=null) for(Tile p:scan.rack) if(p.group==tile.group) ++matching;
+            clears=matching==2;
+            for(Tile p:scan.rack) if(!clears || p.group!=tile.group) after.add(p);
+            if(tile!=null && !clears) after.add(tile);
+        }
+        boolean accepts(Scan before, Scan next) {
+            if(tile==null || !next.good() || before.h!=next.h ||
+                    Math.abs(before.rail-next.rail)>3 || !next.sameRack(after)) return false;
+            // Existing playable tiles cannot disappear on a normal move, except the one picked.
+            // Pause on a shuffle, dialog or screen replacement, even if the tray still matches.
+            int missing=0;
+            for(Tile p:before.board) {
+                if(p==tile) continue;
+                boolean remains=false;
+                for(Tile q:next.board) if(Math.abs(p.x-q.x)<=6 && Math.abs(p.y-q.y)<=6 && p.sameIcon(q)){
+                    remains=true;break;
+                }
+                if(!remains) ++missing;
+            }
+            return missing<=before.board.size()/12;
+        }
+    }
+
+    static Move plan(Scan scan,boolean cautious) {
+        if(!scan.good()) return new Move(scan,null,scan.error);
+        int occupied=scan.rack.size();
+        if(occupied>=7) return new Move(scan,null,"卡槽已满");
+        int[] held=new int[scan.groups+1], seen=new int[scan.groups+1];
+        for(Tile t:scan.rack) ++held[t.group];
+        for(Tile t:scan.board) ++seen[t.group];
+        // Rank complete sets first. Spend temporary space only if the whole set fits.
+        double max=Double.NEGATIVE_INFINITY;
+        Tile best=null;
+        String reason="没有可成组的牌";
+        for(Tile t:scan.board) {
+            int id=t.group, n=held[id], needed=3-n;
+            if(n>2 || seen[id]<needed || occupied+needed-1>6) continue;
+            double score=100*n+value(t)+Math.min(3,seen[id]-needed)*.3;
+            if(score>max) {
+                best=t;max=score;
+                reason=n==2?"补齐三张":n==1?"与槽内配对":"有三张明牌";
+            }
+        }
+        if(best!=null) return new Move(scan,best,reason);
+        if(occupied>=5) return new Move(scan,null,"槽位紧张，需手动处理");
+        if(cautious) return new Move(scan,null,"没有可直接凑齐的三张");
+        // No certain removal. Prefer a card that uncovers a dense stack. Keep isolated
+        // duplicates in reserve and avoid expanding the number of types in the tray.
+        for(Tile t:scan.board) {
+            int n=held[t.group];
+            double score=value(t)+n*1.8+(seen[t.group]>1?.7:0);
+            if(score>max) {best=t;max=score;}
+        }
+        return new Move(scan,best,"尝试翻开下层");
+    }
+
+    private static double value(Tile t) {
+        double center=1-Math.min(1,Math.abs(t.x-300)/260.0);
+        return t.uncover*1.45+center*.8+t.fit*2+(t.side>82?12:0);
+    }
+}
