@@ -34,9 +34,11 @@ final class Planner {
                     Math.abs(before.rail-next.rail)>3 || !next.sameRack(after)) return false;
             // Existing playable tiles cannot disappear on a normal move, except the one picked.
             // Pause on a shuffle, dialog or screen replacement, even if the tray still matches.
+            boolean parked=before.parked(tile);
+            if(parked && !sameParkedRow(before,next))return false;
             int missing=0;
             for(Tile p:before.board) {
-                if(p==tile) continue;
+                if(p==tile || (parked && before.parked(p))) continue;
                 boolean remains=false;
                 for(Tile q:next.board) if(Math.abs(p.x-q.x)<=6 && Math.abs(p.y-q.y)<=6 && p.sameIcon(q)){
                     remains=true;break;
@@ -44,6 +46,21 @@ final class Planner {
                 if(!remains) ++missing;
             }
             return missing==0;
+        }
+        private boolean sameParkedRow(Scan before, Scan next) {
+            // Allow a horizontal re-centering of the remaining 0..2 parked
+            // tiles, never disappearance or a change of icon or order.
+            List<Tile> a=new ArrayList<>(), b=new ArrayList<>();
+            for(Tile t:before.board) if(t!=tile && before.parked(t))a.add(t);
+            for(Tile t:next.board) if(next.parked(t))b.add(t);
+            if(a.size()>2 || b.size()!=a.size())return false;
+            a.sort((u,v)->Integer.compare(u.x,v.x));
+            b.sort((u,v)->Integer.compare(u.x,v.x));
+            for(int i=0;i<a.size();i++){
+                Tile u=a.get(i),v=b.get(i);
+                if(Math.abs(u.x-v.x)>83 || Math.abs(u.y-v.y)>6 || !u.sameIcon(v))return false;
+            }
+            return true;
         }
     }
 

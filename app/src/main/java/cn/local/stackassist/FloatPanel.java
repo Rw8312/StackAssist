@@ -27,7 +27,7 @@ final class FloatPanel {
                 WRAP_CONTENT,TYPE_ACCESSIBILITY_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         p.y=ui.dp(3);
-        p.setTitle("叠牌助手 3");
+        p.setTitle("叠牌助手 3.4");
         return p;
     }
     void show() {

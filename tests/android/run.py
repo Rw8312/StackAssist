@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as d:
     properties=t/'com/android/tools/test_config.properties'
     properties.parent.mkdir(parents=True)
     values={'android_merged_manifest':src/'AndroidManifest.xml','android_merged_resources':src/'res',
-            'android_merged_assets':t/'extras','android_custom_package':'cn.local.stackassist3','android_resource_apk':apk}
+            'android_merged_assets':t/'extras','android_custom_package':'cn.local.stackassist34','android_resource_apk':apk}
     properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
     cp=os.pathsep.join(map(str,[t,classes,*sorted(jars.glob('*.jar'))]))
     subprocess.run(compiler+['-proc:none','-encoding','UTF-8','-cp',cp,'-d',d,*sorted(here.glob('*.java'))],check=True)
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as d:
         values['android_merged_resources']=other/'app/src/main/res'
         properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
         cp=cp.replace(str(classes),str(other/'build/classes.jar'))
-    cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.SingleInputTest']
+    cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.RecoveryTest','cn.local.stackassist.SingleInputTest']
     subprocess.run(['java','-Xmx1024m' ,'-Drobolectric.usePreinstrumentedJars=false','-Drobolectric.offline=true',
         '-Drobolectric.dependency.dir='+str(jars),'-cp',cp,'org.junit.runner.JUnitCore',
         *(cases if len(sys.argv)==2 else cases[-1:])],check=True)

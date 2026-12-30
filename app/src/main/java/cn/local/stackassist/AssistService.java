@@ -34,6 +34,10 @@ public final class AssistService extends AccessibilityService {
     private long lastCapture, deadline;
     private final AutoPlay loop=new AutoPlay();
     private int miniId=-1;
+    private static final int COVERED=-1, LEFT=-2;
+    private static final long COVER_TIMEOUT=45000, CLEAR_INTERVAL=175;
+    private long resumeUntil,quietUntil;
+    private boolean clearOnce,firstAfterCover;
     private Screens reader;
     private Tempo tempo=new Tempo();
     private boolean auto;
@@ -45,7 +49,7 @@ public final class AssistService extends AccessibilityService {
     private Vision.Scan recent;
     private Vision.Scan before;
     private Planner.Move pending;
-    private enum Phase { IDLE, ARMED, WATCH, TAP, SERIES, VERIFY }
+    private enum Phase { IDLE, ARMED, WATCH, TAP, SERIES, VERIFY, PAUSED }
     private Phase phase=Phase.IDLE;
     private final BroadcastReceiver screen=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i){hidePanel();}
@@ -62,35 +66,65 @@ public final class AssistService extends AccessibilityService {
         }
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if(panel==null || panel.bar==null || event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        if(panel==null || panel.bar==null || phase==Phase.IDLE)return;
+        if(event.getEventType()==AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Non-focusable volume panels may be visible only in the window list.
+            int mask=AccessibilityEvent.WINDOWS_CHANGE_ADDED | AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
+                    | AccessibilityEvent.WINDOWS_CHANGE_ACTIVE;
+            if(locked>=0 && (event.getWindowChanges()&mask)!=0)ready();
+            return;
+        }
+        if(event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return;
         CharSequence pkg=event.getPackageName();
-        if(pkg==null || getPackageName().contentEquals(pkg)) return;
-        if(!WECHAT.contentEquals(pkg)) {
-            if(phase==Phase.ARMED) miniId=-1;
-            if(locked!=-1) hidePanel();
+        if(pkg!=null && getPackageName().contentEquals(pkg))return;
+        if(pkg==null || !WECHAT.contentEquals(pkg)) {
+            // A system window event does not imply an application switch.
+            if(locked>=0)interruption();
             return;
         }
         int id=event.getWindowId();
         String name=String.valueOf(event.getClassName()).toLowerCase(Locale.ROOT);
         // No event text, node text or message data is read. Known non-game screens are excluded.
-        if(name.contains("appbrand") || name.contains("wagame")) {
-            excluded=-1;miniId=id;
-        }
-        else if(name.contains("gallery") || name.contains("imagepreview") ||
+        boolean otherPage=name.contains("gallery") || name.contains("imagepreview") ||
                 name.contains("chatting") || name.contains("wallet") || name.contains("payui") ||
                 name.contains("launcherui") || name.contains("webviewui") ||
-                name.contains("scanner") || name.contains("luckymoney") || name.contains("payment") || name.contains("adlanding")) {excluded=id;miniId=-1;}
+                name.contains("scanner") || name.contains("luckymoney") ||
+                name.contains("payment") || name.contains("adlanding");
+        if(id<0){
+            if(otherPage && locked>=0)stop("微信页面已切换");
+            else if(locked>=0)interruption();
+            return;
+        }
+        if(otherPage) {
+            excluded=id;miniId=-1;
+            if(locked>=0) {
+                if(locked==id)stop("微信页面已切换");
+                else interruption(); // a separate banner can also be owned by WeChat
+            }
+            return;
+        }
+        if(name.contains("appbrand") || name.contains("wagame")) {
+            excluded=-1;miniId=id;
+        } else if(locked>=0 && (name.contains("dialog") || name.contains("notification") ||
+                name.contains("popupwindow"))) {
+            interruption();return;
+        }
         if(locked!=-1 && (id!=locked || locked==excluded)) {
             // Mini-program splash and gameplay may occupy different Windows.
-            if(phase==Phase.WATCH && steps==0 && id==miniId && id>=0
+            if(phase==Phase.WATCH && steps==0 && !firstAfterCover && id==miniId && id>=0
                     && SystemClock.uptimeMillis()<deadline) {
                 long until=deadline;
                 startWatch(id,false);
                 deadline=until;
-            } else stop("微信页面已切换");
+            } else if(excluded==id || locked==excluded || (id==miniId && id>=0)) {
+                stop("微信页面已切换");
+            } else interruption();
         }
     }
-    @Override public void onInterrupt(){ hidePanel(); }
+    @Override public void onInterrupt(){
+        if(locked>=0 && auto)interruption();
+        else if(phase!=Phase.ARMED)hidePanel();
+    }
     @Override public boolean onUnbind(Intent i){
         disconnect(); return super.onUnbind(i);
     }
@@ -126,11 +160,17 @@ public final class AssistService extends AccessibilityService {
         if(id<0 || id!=miniId){main.postDelayed(this::poll,510);return;}
         startWatch(id,false);
     }
+    // Do not reuse callbacks, observations, coordinates or row caches across a gap.
+    private void discardFrame() {
+        ++epoch;++inFlight;main.removeCallbacksAndMessages(null);
+        batch=null;pending=null;before=null;recent=null;reader=null;forecast="";
+        rechecks=0;loop.reset();
+    }
     private void startWatch(int id,boolean explicit) {
-        main.removeCallbacksAndMessages(null);++epoch;
-        locked=id;auto=true;
-        tempo=new Tempo();rechecks=0;forecast="";
-        phase=Phase.WATCH;loop.reset();reader=null;recent=null;batch=null;
+        discardFrame();
+        locked=id;auto=true;firstAfterCover=false;resumeUntil=0;
+        tempo=new Tempo();
+        phase=Phase.WATCH;
         deadline=SystemClock.uptimeMillis()+(explicit?18000:75000);
         panel.running("自动 · 等待稳定牌面");
         schedule(160,0);
@@ -146,9 +186,8 @@ public final class AssistService extends AccessibilityService {
         clear();if(panel!=null) panel.close();
     }
     private void clear(){
-        ++epoch;main.removeCallbacksAndMessages(null);
-        locked=-1;rechecks=0;forecast="";pending=null;before=null;reader=null;batch=null;recent=null;
-        loop.reset();auto=false;phase=Phase.IDLE;steps=0;
+        discardFrame();
+        locked=-1;auto=false;phase=Phase.IDLE;steps=0;firstAfterCover=false;resumeUntil=0;
     }
     void stop(String message) {
         clear();
@@ -161,31 +200,102 @@ public final class AssistService extends AccessibilityService {
     private Rect bounds() {
         return getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
     }
+    private boolean coversPlay(Rect area) {
+        // Ignore the normal status and navigation strips at the display edges.
+        return !area.isEmpty() && area.intersects(0,Math.round(width*.14f),width,height-Math.round(width*.12f));
+    }
     @SuppressWarnings("deprecation")
     private int foreground() {
         try {
             if(getSystemService(KeyguardManager.class).isKeyguardLocked() ||
-                    !getSystemService(PowerManager.class).isInteractive()) return -1;
+                    !getSystemService(PowerManager.class).isInteractive())return LEFT;
             Rect display=bounds();
-            if(display.width()>=display.height() || display.width()!=width || display.height()!=height) return -1;
-            // Check a focused full-size window on the main display, never a cached package alone.
+            if(display.width()>=display.height() || display.width()!=width || display.height()!=height)return LEFT;
+            boolean covered=false;
+            Rect area=new Rect();
             for(AccessibilityWindowInfo w:getWindows()) {
-                if(w.getType()==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
-                if(w.getType()==AccessibilityWindowInfo.TYPE_INPUT_METHOD) return -1;
-                if(!w.isFocused()) continue;
-                if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION || w.getId()==excluded) return -1;
-                Rect area=new Rect();w.getBoundsInScreen(area);
-                if(area.width()<width*.97 || area.height()<height*.80) return -1;
+                int type=w.getType();
+                if(type==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY)continue;
+                w.getBoundsInScreen(area);
+                if(type!=AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    if(w.isFocused() || type==AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                            coversPlay(area))covered=true;
+                    continue;
+                }
+                if(!w.isFocused()){
+                    if(coversPlay(area))covered=true;
+                    continue;
+                }
+                // OEM volume dialogs can be reported as small application windows.
+                if(area.width()<width*.97 || area.height()<height*.80)return COVERED;
                 AccessibilityNodeInfo root=w.getRoot();
-                if(root==null) return -1;
-                boolean ok=WECHAT.contentEquals(String.valueOf(root.getPackageName()));
-                if(ok && phase==Phase.ARMED && (String.valueOf(w.getTitle()).contains("羊了个羊") ||
-                        String.valueOf(root.getClassName()).toLowerCase(Locale.ROOT).contains("appbrand"))) miniId=w.getId();
-                root.recycle();
-                return ok?w.getId():-1;
+                if(root==null)return COVERED;
+                try {
+                    CharSequence pkg=root.getPackageName();
+                    if(pkg==null || pkg.length()==0)return COVERED;
+                    String owner=pkg.toString();
+                    if(!WECHAT.equals(owner)) {
+                        if("android".equals(owner) || owner.endsWith(".systemui"))return COVERED;
+                        return LEFT;
+                    }
+                    int id=w.getId();
+                    if(phase==Phase.ARMED && (String.valueOf(w.getTitle()).contains("羊了个羊") ||
+                           String.valueOf(root.getClassName()).toLowerCase(Locale.ROOT).contains("appbrand"))) {
+                        miniId=id;excluded=-1;
+                    }
+                    if(id<0 || id==excluded || (locked>=0 && id!=locked))return LEFT;
+                    return covered?COVERED:id;
+                } finally {root.recycle();}
             }
         } catch(RuntimeException ignored){ }
-        return -1;
+        // Missing focus or a temporary null root blocks all capture and input.
+        return COVERED;
+    }
+
+    private boolean ready(){
+        if(locked<0 || !auto)return false;
+        int id=foreground();
+        if(id==LEFT){hidePanel();return false;}
+        if(id!=locked){pauseForCover();return false;}
+        return phase!=Phase.PAUSED;
+    }
+    private void interruption(){
+        if(!auto || locked<0)return;
+        if(foreground()==LEFT)hidePanel();
+        else pauseForCover();
+    }
+    private void pauseForCover(){
+        if(locked<0 || !auto)return;
+        long now=SystemClock.uptimeMillis();
+        clearOnce=false;
+        quietUntil=now+300;
+        if(phase==Phase.PAUSED)return;
+        discardFrame();
+        tempo.cancelTiming();
+        phase=Phase.PAUSED;
+        // A stream of events must not keep the assistant armed indefinitely.
+        if(resumeUntil==0)resumeUntil=now+COVER_TIMEOUT;
+        panel.progress("遮挡暂停 · 等待恢复");
+        main.postDelayed(this::probeWindow,CLEAR_INTERVAL);
+    }
+    private void probeWindow(){
+        if(phase!=Phase.PAUSED || !auto || locked<0)return;
+        long now=SystemClock.uptimeMillis();
+        if(now>=resumeUntil){stop("遮挡过久，已停止");return;}
+        int id=foreground();
+        if(id==LEFT){hidePanel();return;}
+        if(id!=locked || now<quietUntil)clearOnce=false;
+        else if(!clearOnce)clearOnce=true;
+        else {
+            // Same window in two consecutive polls. Require two fresh, stable
+            // game frames as well, then verify one move before any new series.
+            discardFrame();phase=Phase.WATCH;firstAfterCover=true;
+            deadline=Math.min(resumeUntil,now+12000);
+            panel.progress("已恢复 · 重新识别");
+            schedule(0,0);
+            return;
+        }
+        main.postDelayed(this::probeWindow,CLEAR_INTERVAL);
     }
 
     private void schedule(long ms,int retries) {
@@ -198,7 +308,7 @@ public final class AssistService extends AccessibilityService {
         },delay);
     }
     private void capture(int ticket,int retries) {
-        if(locked<0 || foreground()!=locked){stop("前台窗口已改变");return;}
+        if(!ready())return;
         lastCapture=SystemClock.uptimeMillis();
         long start=lastCapture;
         final int sw=width, sh=height;
@@ -230,7 +340,7 @@ public final class AssistService extends AccessibilityService {
                 }
                 @Override public void onFailure(int code) {
                     main.removeCallbacks(timeout);
-                    if(ticket!=epoch) return;
+                    if(ticket!=epoch || !ready())return;
                     if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && retries<3) {
                         tempo.tooSoon();schedule(tempo.gap(),retries+1);
                     } else if(code==ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR && retries<3) {
@@ -242,17 +352,23 @@ public final class AssistService extends AccessibilityService {
     }
 
     private void handle(Vision.Scan s,int retries) {
-        if(locked<0 || foreground()!=locked) {stop("已离开游戏窗口");return;}
+        if(!ready())return;
+        if(firstAfterCover && SystemClock.uptimeMillis()>=resumeUntil){stop("重新确认超时");return;}
         Vision.Scan prior=recent;
         recent=s.good() && s.controls?s:null;
         if(phase==Phase.WATCH) {
             loop.observe(s);
             if(!s.good() || !s.controls || !loop.stable()) {
                 if(SystemClock.uptimeMillis()>deadline){
-                    stop(!s.good()?s.error:"未确认完整对局");return;
+                    stop(!s.good()?s.error:!s.controls?"道具栏不完整":"牌面持续变化");return;
                 }
-                panel.progress(s.good()?"复核牌面":"等候开局或换肤");
-                schedule(s.good()?tempo.rescan(true,false):660,0);return;
+                if(s.good() && !s.controls) {
+                    deadline=Math.min(deadline,SystemClock.uptimeMillis()+12000);
+                    panel.progress("等待道具栏完整显示");
+                } else if(s.good()) {
+                    panel.progress("亮牌 "+s.board.size()+" 张 · 确认中");
+                } else panel.progress(loop.samples<=2?"等候开局或换肤":s.error);
+                schedule(!s.good()?660:!s.controls?520:tempo.rescan(true,false),0);return;
             }
         } else if(phase==Phase.VERIFY && batch!=null) {
             MultiTap.Result status=batch.verify(s,true);
@@ -271,7 +387,7 @@ public final class AssistService extends AccessibilityService {
             before=null;pending=null;batch=null;
         } else if(phase==Phase.VERIFY) {
             boolean end=pending.clears && pending.after.isEmpty() && before.board.size()==1;
-            boolean quick=auto;
+            boolean quick=auto && !firstAfterCover;
             AutoPlay.Result status=loop.verify(before,pending,s,auto,quick);
             if(status==AutoPlay.Result.WAIT) {
                 boolean expected=s.good() && s.controls && pending.accepts(before,s);
@@ -297,6 +413,7 @@ public final class AssistService extends AccessibilityService {
                 tempo.missed(true);tap(s,fresh);return;
             }
             steps++;
+            firstAfterCover=false;resumeUntil=0;
             tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL,1);
             before=null;pending=null;
         } else {return;}
@@ -321,7 +438,7 @@ public final class AssistService extends AccessibilityService {
             panel.progress(forecast+"\n确认新亮牌");schedule(65,0);return;
         }
         rechecks=0;loop.reset();
-        MultiTap group=Execution.prefix(s,plan,prior,tempo);
+        MultiTap group=firstAfterCover?null:Execution.prefix(s,plan,prior,tempo);
         if(group!=null){beginSeries(group);return;}
         tap(s,move);
     }
@@ -338,18 +455,18 @@ public final class AssistService extends AccessibilityService {
         return true;
     }
     private boolean allowed(Vision.Scan scan,Vision.Tile t) {
+        if(t.y+t.side/2>=scan.rail || t.y<94 || t.x<34 || t.x>Vision.W-34 ||
+                !scan.board.contains(t)){stop("位置不安全");return false;}
         float scale=(width-2*scan.inset)/(float)Vision.W;
         float x=scan.inset+t.x*scale, y=t.y*scale;
-        return t.y+t.side/2<scan.rail && t.y>=94 && t.x>=34 && t.x<=Vision.W-34 &&
-                scan.board.contains(t) && !panel.overlaps(x,y) && !obscured(x,y);
+        if(panel.overlaps(x,y) || obscured(x,y)){pauseForCover();return false;}
+        return true;
     }
     private void beginSeries(MultiTap plan){
         if(locked<0 || !plan.start.good() || !plan.start.controls || !auto){
             stop("未确认游戏窗口");return;
         }
-        for(Vision.Tile t:plan.targets)if(!allowed(plan.start,t)){
-            stop("目标被遮挡，已停");return;
-        }
+        for(Vision.Tile t:plan.targets)if(!allowed(plan.start,t))return;
         before=plan.start;batch=plan;pending=null;phase=Phase.SERIES;
         seriesStart=SystemClock.uptimeMillis();
         tempo.start(seriesStart);
@@ -372,9 +489,7 @@ public final class AssistService extends AccessibilityService {
         Vision.Tile tile=plan.targets[index];
         // No queued OS coordinates. Re-check focus, screen and overlays for
         // each single gesture, even when not taking a new screenshot.
-        if(locked<0 || foreground()!=locked || !allowed(plan.start,tile)){
-            stop("连点已取消 · 窗口或遮挡变化");return;
-        }
+        if(!ready() || !allowed(plan.start,tile))return;
         long now=SystemClock.uptimeMillis();
         if(now-seriesStart>1050 || now-previousEnd>340){
             checkSeries(plan,index,true);return;
@@ -414,8 +529,8 @@ public final class AssistService extends AccessibilityService {
     }
 
     private void tap(Vision.Scan scan,Planner.Move move) {
-        if(!Execution.credible(scan,move.tile) || locked<0 || !allowed(scan,move.tile)
-                 || foreground()!=locked){stop("位置或窗口不安全");return;}
+        if(!Execution.credible(scan,move.tile)){stop("位置不安全");return;}
+        if(!ready() || !allowed(scan,move.tile))return;
         final int ticket=epoch;
         phase=Phase.TAP;pending=move;before=scan;batch=null;
         tempo.start(SystemClock.uptimeMillis());
@@ -433,7 +548,7 @@ public final class AssistService extends AccessibilityService {
                 }
                 @Override public void onCancelled(GestureDescription g){
                     main.removeCallbacks(timeout);
-                    if(epoch==ticket && phase==Phase.TAP)stop("点击被中断");
+                    if(epoch==ticket && phase==Phase.TAP)interruption();
                 }
             },main);
             if(!ok)stop("系统未执行点击");

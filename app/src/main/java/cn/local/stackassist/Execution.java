@@ -41,7 +41,7 @@ final class Execution {
             boolean eligible=true,exposesStack=false;
             ArrayList<Tile> checked=new ArrayList<>(picked);
             for(Tile t:set){
-                if(!credible(s,t) || t.fit<.85 || !MultiTap.strong(t,prior) ||
+                if(s.parked(t) || !credible(s,t) || t.fit<.85 || !MultiTap.strong(t,prior) ||
                         !MultiTap.separate(t,s)){eligible=false;break;}
                 for(Tile r:s.rack)if(r.group==t.group && t.distance(r)>15)eligible=false;
                 for(Tile a:checked){

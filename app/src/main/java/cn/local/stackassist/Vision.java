@@ -52,6 +52,12 @@ final class Vision {
         final List<Tile> board = new ArrayList<>(), rack = new ArrayList<>();
         int h, rail, groups, inset;
         boolean gold, controls;
+        int spentMask;
+        boolean parked(Tile t) {
+            // Cards placed just above the tray by the remove tool can re-centre after a tap.
+            return t!=null && (spentMask&1)!=0 && rail-t.y>=49 && rail-t.y<=73 &&
+                    Math.abs(t.x-300)<=88 && t.side>=66 && t.side<=82;
+        }
         final List<Underlay.Hint> hints=new ArrayList<>();
         String error;
         Scan fail(String message) { error=message; return this; }
@@ -277,15 +283,30 @@ final class Vision {
     }
     private boolean hasTools(int rail) {
         if(rail+189>=h) return false;
-        for(int x:new int[]{116,300,484}) {
-            int blue=0;
+        int spent=0;
+        for(int k=0;k<3;k++) {
+            int x=116+184*k;
+            int blue=0,dim=0,left=0,right=0,text=0,glyph=0;
             for(int j=rail+160;j<=Math.min(rail+231,h-1);j+=3)
                 for(int i=x-46;i<=x+46;i+=3) {
                     int c=pixels[j*W+i],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
                     if(b>=165 && b-r>75 && b-g>23 && g>75) ++blue;
+                    if(ColorReference.dimBlue(r,g,b)) {
+                        dim++;
+                        if(i<=x-32)left++;
+                        if(i>=x+32)right++;
+                    } else if(Math.abs(i-x)<=32){
+                        if(j>=rail+200 && r>=88 && r<162 && Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<31)text++;
+                        if(j<rail+204 && r>=87 && g>=61 && r<161 && g-b>26 && r-b>35)glyph++;
+                    }
                 }
-            if(blue<115) return false;
+            if(blue>=115)continue;
+            // Require the two blue margins, a muted yellow icon and grey label.
+            // A missing control, dark overlay or solid rectangle cannot stand in for it.
+            if(dim<176 || left<37 || right<37 || text<4 || glyph<5)return false;
+            spent|=1<<k;
         }
+        scan.spentMask=spent;
         return true;
     }
     private Tile goldSlot(int x,int y) {

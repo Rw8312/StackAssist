@@ -14,7 +14,14 @@ final class ColorReference {
         return 255;
     }
     private static boolean blue(int r,int g,int b) {
-        return r>=48 && r<=115 && g>=121 && g<=195 && b>=185 && g>r+44 && b>g+37;
+        // Display P3 blue loses much of its red component in an sRGB bitmap.
+        // Check both colour separations even when the red channel clips.
+        return r<=115 && g>=121 && g<=195 && b>=185 && g>r+44 && b>g+37;
+    }
+    // A spent tool keeps the same blue face and lettering at half brightness.
+    static boolean dimBlue(int r,int g,int b) {
+        return r<=65 && g>=56 && g<=104 && b>=92 && b<=152 &&
+                g-r>=20 && b-g>=21 && b-r>=51;
     }
     private static int[] lut(double factor,int shift){
         int[] table=new int[256];
@@ -31,12 +38,13 @@ final class ColorReference {
         for(int y=height-2;y>=height*2/3;y-=3){
             boolean ok=true;
             for(int x=116;x<=484;x+=184){
-                int count=0;
+                int count=0,dim=0;
                 for(int j=y*w+x-42;j<=y*w+x+42;j+=4){
                     int p=data[j];
                     if(blue(p>>16&255,p>>8&255,p&255))count++;
+                    else if(dimBlue(p>>16&255,p>>8&255,p&255))dim++;
                 }
-                if(count<5){ok=false;break;}
+                if(count<5 && dim<5){ok=false;break;}
             }
             if(ok){bottom=y;break;}
         }
@@ -45,6 +53,13 @@ final class ColorReference {
         int white=0,ink=0;
         for(int x=116;x<=484;x+=184) {
             int base=ink, labels=white;
+            int unlit=0;
+            for(int y=bottom;y>=bottom-84;y-=4)for(int j=y*w+x-42;j<=y*w+x+42;j+=4) {
+                int p=data[j];
+                if(dimBlue(p>>16&255,p>>8&255,p&255))unlit++;
+            }
+            // Only the active buttons provide absolute white and blue references.
+            if(unlit>=140)continue;
             for(int y=bottom;y>=bottom-84;y-=2) for(int j=y*w+x-42;j<=y*w+x+42;j+=2) {
                 int p=data[j],r=p>>16&255,g=p>>8&255,b=p&255;
                 if(blue(r,g,b)){bins[3][g]++;ink++;}
@@ -54,6 +69,7 @@ final class ColorReference {
             }
             if(ink-base<280 || white-labels<20)return data;
         }
+        if(white<20 || ink<280)return data;
         int r=percentile(bins[0],white,99),g=percentile(bins[1],white,99),b=percentile(bins[2],white,99);
         int mid=percentile(bins[3],ink,50);
         if(Math.min(r,Math.min(g,b))<224 || mid<142 || mid>180)return data;

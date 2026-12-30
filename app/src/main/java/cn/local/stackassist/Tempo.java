@@ -35,6 +35,7 @@ final class Tempo {
         if(count==1 && singles>0)singles--;
         if(count>0)penalty=Math.max(0,penalty-8);
     }
+    void cancelTiming(){began=-1;}
     void start(long now){if(began<0)began=now;}
     int press(boolean retry){return retry?65:36;}
     int quiet(boolean nextSet){return (nextSet?Math.max(144,interval+16):interval)-press(false);}
