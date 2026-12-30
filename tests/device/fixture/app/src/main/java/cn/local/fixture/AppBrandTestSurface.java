@@ -42,9 +42,13 @@ public class AppBrandTestSurface extends Activity {
             for(int i=0;i<3;i++)c.drawRect(65+180*i,1060,175+180*i,1120,p);
         }
         public boolean onTouchEvent(MotionEvent e){
-            if(e.getAction()!=MotionEvent.ACTION_UP)return true;
-            int x=Math.round(e.getX()*600/getWidth()),y=Math.round(e.getY()*600/getWidth());
-            Log.i("TestSurface","tap "+x+" "+y+" page="+level+" total="+total+" ms="+SystemClock.uptimeMillis());
+            int action=e.getActionMasked();
+            if(action!=MotionEvent.ACTION_UP && action!=MotionEvent.ACTION_POINTER_UP)return true;
+            // Page 1 accepts all pointers. Page 2 models a single-touch host.
+            if(level==2 && action==MotionEvent.ACTION_POINTER_UP)return true;
+            int index=e.getActionIndex();
+            int x=Math.round(e.getX(index)*600/getWidth()),y=Math.round(e.getY(index)*600/getWidth());
+            Log.i("TestSurface","pointer "+e.getPointerId(index)+" n="+e.getPointerCount()+" tap "+x+" "+y+" page="+level+" total="+total+" ms="+SystemClock.uptimeMillis());
             if(level==3)return true;
             for(int i=0;i<6;i++)if(!hit[i] && Math.abs(x-(180+i%3*120))<30 &&
                     Math.abs(y-(410+i/3*122))<30) {

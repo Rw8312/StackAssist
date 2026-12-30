@@ -8,7 +8,7 @@ import cn.local.stackassist.Underlay.Hint;
 /**
  * Find the cheapest legal path to a triple. A partially seen card has a cost:
  * first remove every overlapping bright tile, with shared blockers counted once.
- * No simulated move after the first one is sent to the OS.
+ * Only bright tiles can be selected. Hypothetical reveals never enter a gesture.
  */
 final class Forecast {
     static final double RESERVE_PENALTY=.5;

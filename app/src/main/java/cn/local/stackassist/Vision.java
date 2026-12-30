@@ -97,9 +97,13 @@ final class Vision {
             }
             if(work==null || work.h!=height)work=new Work(height,true);
             try {
-                Scan s=new Vision(data,work).run();
-                if(s.good() && s.controls)work.commit(data,s);
-                else clear();
+                Vision current=new Vision(data,work);
+                Scan s;
+                try {
+                    s=current.run();
+                    if(s.good() && s.controls)work.commit(current.pixels,s);
+                } finally {work.colors.release(current.pixels);}
+                if(!s.good() || !s.controls)clear();
                 return s;
             } catch(RuntimeException|Error failure) {clear();throw failure;}
         }
@@ -107,6 +111,7 @@ final class Vision {
     }
     private static final class Work {
         final int h;
+        final ColorReference colors=new ColorReference();
         final byte[] cream,edge,wood,honey;
         final int[] prior,changed;
         final Tile[][] rows;
@@ -162,7 +167,7 @@ final class Vision {
     private final byte[] cream,edge,wood,honey;
     private final Scan scan=new Scan();
     private Vision(int[] data,Work work) {
-        this.work=work; pixels=data; scan.h=h=work.h;
+        this.work=work; pixels=work.colors.apply(data,work.h); scan.h=h=work.h;
         cream=work.cream;edge=work.edge;wood=work.wood;honey=work.honey;
     }
     static Scan read(int[] pixels, int height) {
@@ -240,7 +245,7 @@ final class Vision {
                 int gap=(int)((p.side+t.side)*.43);
                 if(Math.abs(p.x-t.x)<gap && Math.abs(p.y-t.y)<gap) {overlap=true;break;}
             }
-            if(!overlap) scan.board.add(t);
+            if(!overlap) scan.board.add(t.gold?alignTop(t):t);
         }
         if(scan.board.isEmpty()) return scan.fail("未找到可点击的亮牌");
         if(scan.board.size()>72) return scan.fail("亮牌数量异常");
@@ -309,6 +314,32 @@ final class Vision {
         }
         if(l<6||r<6||t<4||b<5||l+r+t+b<34||side>14||vert>17) return -1;
         return (l+r+t+b+52-side-vert+(52-outer)*.35)/122.2;
+    }
+    // A biscuit-coloured icon or another tile directly underneath can move
+    // the local peak downwards. Recover the top seam only when the opposite
+    // inner rim and the central artwork independently support that geometry.
+    private int strip(int x,int y){
+        int n=0;
+        for(int i=-24;i<=24;i+=3)n+=honey[y*W+x+i];
+        return n;
+    }
+    private Tile alignTop(Tile t){
+        int best=16,cy=t.y;
+        for(int j=t.y-47;j<=t.y-21;j++){
+            int inside=strip(t.x,j)+strip(t.x,j+1);
+            if(inside<23)continue;
+            int outside=strip(t.x,j-2)+strip(t.x,j-1);
+            if(outside>12)continue;
+            int score=inside-outside-Math.abs(j+34-t.y)/3;
+            if(score<=best || strip(t.x,j+64)+strip(t.x,j+65)+strip(t.x,j+66)<22)continue;
+            best=score;cy=j+34;
+        }
+        if(Math.abs(cy-t.y)<3 || cy+40>=scan.rail)return t;
+        int[] patch=describe(t.x,cy,CARD);
+        if(patch==null)return t;
+        Tile aligned=new Tile(t.x,cy,CARD,t.fit,patch);
+        aligned.gold=true;
+        return aligned;
     }
     private void collectGold(List<Tile> out){
         if(work.marks==null)work.marks=new short[W*h];

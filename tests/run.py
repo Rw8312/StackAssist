@@ -3,7 +3,7 @@ import subprocess, shutil, tempfile, sys
 root=Path(__file__).resolve().parents[1]
 src=root/'app/src/main/java/cn/local/stackassist'
 compiler=['javac'] if shutil.which('javac') else ['java','-m','jdk.compiler/com.sun.tools.javac.Main']
-files=[src/(name+'.java') for name in ('Vision','Planner','Underlay','Forecast','AutoPlay','Tempo')]
+files=[src/(name+'.java') for name in ('MultiTap','ColorReference','Vision','Planner','Underlay','Forecast','AutoPlay','Tempo')]
 with tempfile.TemporaryDirectory() as d:
     subprocess.run(compiler+['-encoding','UTF-8','-d',d]+files+sorted((root/'tests').glob('*.java')),check=True)
     def run(name,*args):
@@ -14,6 +14,9 @@ with tempfile.TemporaryDirectory() as d:
     run('EngineTest')
     run('SpeedTest')
     run('Sequence')
+    run('MultiTest',*sys.argv[1:])
     run('StrategyTrial')
     if sys.argv[1:]:
         run('Replay',*sys.argv[1:])
+        run('Accuracy',*sys.argv[1:])
+        run('Generalization',*sys.argv[1:])

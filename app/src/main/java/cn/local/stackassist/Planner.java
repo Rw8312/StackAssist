@@ -5,7 +5,7 @@ import java.util.List;
 import cn.local.stackassist.Vision.Scan;
 import cn.local.stackassist.Vision.Tile;
 
-/** Plans one physical tap. Hidden tiles never count as guaranteed moves. */
+/** Chooses the first tile. MultiTap checks any additional visible matches. Hidden tiles never count as guaranteed moves. */
 final class Planner {
     static final class Move {
         final Tile tile;
@@ -34,7 +34,7 @@ final class Planner {
                 }
                 if(!remains) ++missing;
             }
-            return missing<=before.board.size()/12;
+            return missing==0;
         }
     }
 

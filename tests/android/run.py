@@ -1,0 +1,26 @@
+"""Optional offline Robolectric tests. Pass a directory with the test dependency JARs."""
+from pathlib import Path
+import os, shutil, subprocess, tempfile, sys
+here=Path(__file__).resolve().parent
+root=here.parents[1]
+compiler=['javac'] if shutil.which('javac') else ['java','-m','jdk.compiler/com.sun.tools.javac.Main']
+if len(sys.argv)!=2:sys.exit('Usage: python3 tests/android/run.py DIRECTORY_OF_TEST_JARS')
+jars=Path(sys.argv[1]).resolve()
+apk=root/'build/StackAssist.apk'
+classes=root/'build/classes.jar'
+if not apk.is_file() or not classes.is_file():sys.exit('Run build.py first.')
+if not (jars/'android-all-15-robolectric-12650502.jar').is_file():sys.exit('Need Android 15 android-all and Robolectric dependencies. See README.md.')
+src=root/'app/src/main'
+with tempfile.TemporaryDirectory() as d:
+    t=Path(d)
+    (t/'extras').mkdir()
+    properties=t/'com/android/tools/test_config.properties'
+    properties.parent.mkdir(parents=True)
+    values={'android_merged_manifest':src/'AndroidManifest.xml','android_merged_resources':src/'res',
+            'android_merged_assets':t/'extras','android_custom_package':'cn.local.stackassist3','android_resource_apk':apk}
+    properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
+    cp=os.pathsep.join(map(str,[t,classes,*sorted(jars.glob('*.jar'))]))
+    subprocess.run(compiler+['-proc:none','-encoding','UTF-8','-cp',cp,'-d',d,*sorted(here.glob('*.java'))],check=True)
+    subprocess.run(['java','-Xmx1024m','-Drobolectric.usePreinstrumentedJars=false','-Drobolectric.offline=true',
+        '-Drobolectric.dependency.dir='+str(jars),'-cp',cp,'org.junit.runner.JUnitCore',
+        'cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest'],check=True)

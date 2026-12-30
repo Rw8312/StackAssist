@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
         ui.add(brand,ui.text("叠牌助手 3",23,INK,true),0);
-        ui.add(brand,ui.text("微信小游戏  /  羊了个羊",12,MUTED,false),3);
+        ui.add(brand,ui.text("羊了个羊  ·  3.1 多指版",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
         status.setPadding(ui.dp(9),ui.dp(6),ui.dp(9),ui.dp(6));
@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
         ui.add(page,head,0);
         LinearLayout hero=panel(DARK);
         ui.add(hero,ui.text("自动选牌",22,WHITE,true),0);
-        ui.add(hero,ui.text("进入竖屏对局后自动开始。每张都核对槽位，画面不稳时自动减速。",14,0xffd6ece6,false),8);
+        ui.add(hero,ui.text("进入竖屏对局后自动开始。每次点击后核对亮牌和槽位，画面不稳时自动减速。",14,0xffd6ece6,false),8);
         launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
         ui.add(hero,launch,18);
         ui.add(hero,ui.button("仅开启预览浮窗",0xff255b50,WHITE,14,42,v->{
@@ -113,6 +113,14 @@ public final class MainActivity extends Activity {
             ui.flex(track,b,0);options[i]=b;
         }
         setSpeed(options,detail,prefs.getInt("speed",0));
+        LinearLayout fingers=ui.row(false);
+        ui.flex(fingers,ui.text("多指同点",16,INK,true),0);
+        Switch multi=new Switch(this);
+        multi.setContentDescription("多指同点");
+        multi.setChecked(prefs.getBoolean("multi",true));
+        multi.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("multi",on).apply());
+        fingers.addView(multi);ui.add(card,fingers,14);
+        ui.add(card,ui.text("极速或均衡下，同图亮牌能直接三消时尝试双指或三指。槽位紧张、需要翻牌或检测到漏点时改用单指。",13,MUTED,false),5);
         ui.add(page,card,14);
     }
     private void setSpeed(TextView[] buttons,TextView detail,int which) {
@@ -160,7 +168,7 @@ public final class MainActivity extends Activity {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌，可同时点两张或三张。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }

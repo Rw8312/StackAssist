@@ -33,9 +33,11 @@ final class Tempo {
         streak=0;
         if(mode!=Mode.STEADY)penalty=Math.min(310,penalty+90);
     }
-    void verified(long now,boolean level){
+    void verified(long now,boolean level){verified(now,level,1);}
+    void verified(long now,boolean level,int count){
+        if(count<1){began=-1;return;}
         if(!level && began>=0 && now>began){
-            sum+=now-began;verified++;
+            sum+=now-began;verified+=count;
         }
         began=-1;
         if(++streak>=3){penalty=Math.max(0,penalty-35);streak=0;}
