@@ -1,6 +1,6 @@
 package cn.local.stackassist;
 
-import cn.local.stackassist2.R;
+import cn.local.stackassist3.R;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
-        ui.add(brand,ui.text("叠牌助手 2",23,INK,true),0);
+        ui.add(brand,ui.text("叠牌助手 3",23,INK,true),0);
         ui.add(brand,ui.text("微信小游戏  /  羊了个羊",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
@@ -54,8 +54,8 @@ public final class MainActivity extends Activity {
         status.setOnClickListener(v->openSettings());head.addView(status);
         ui.add(page,head,0);
         LinearLayout hero=panel(DARK);
-        ui.add(hero,ui.text("进入对局，自动选牌",22,WHITE,true),0);
-        ui.add(hero,ui.text("启动后请进入微信小游戏。识别到稳定牌面后自动开始，换肤和自动换关时继续。",14,0xffd6ece6,false),8);
+        ui.add(hero,ui.text("自动选牌",22,WHITE,true),0);
+        ui.add(hero,ui.text("进入竖屏对局后自动开始。每张都核对槽位，画面不稳时自动减速。",14,0xffd6ece6,false),8);
         launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
         ui.add(hero,launch,18);
         ui.add(hero,ui.button("仅开启预览浮窗",0xff255b50,WHITE,14,42,v->{
@@ -63,7 +63,8 @@ public final class MainActivity extends Activity {
             if(!AssistService.active.showPanel(false))say("浮窗创建失败");
             else say("请打开游戏后点浮窗上的预览");
         }),10);
-        ui.add(page,hero,21);
+        ui.add(page,hero,18);
+        addSpeedControl(page);
         LinearLayout trialBox=panel(WHITE);
         LinearLayout links=ui.row(false);
         ui.flex(links,ui.text("截图试识别",17,INK,true),0);
@@ -84,10 +85,51 @@ public final class MainActivity extends Activity {
         });
         ui.add(page,strategy,14);
         ui.add(page,ui.text("使用提示",15,INK,true),21);
-        ui.add(page,ui.text("点「停止」暂停，点 × 退出。如果进入小程序后仍在等待，可点浮窗「自动」。金额、分享、广告和道具按钮都不属于点击范围。",13,MUTED,false),8);
+        ui.add(page,ui.text("浮窗显示已确认步骤的平均耗时。点「停止」暂停，点 × 退出。若进入对局后仍在等待，可点浮窗「自动」。",13,MUTED,false),8);
         ui.add(page,ui.text("识别时读取前台窗口和屏幕，可代你点击。仅在本机处理，无联网权限，不保存截图。自动操作可能违反游戏规则，请自行确认。",13,MUTED,false),9);
         ui.add(page,ui.button("管理无障碍服务",0xffe6ece7,GREEN,14,44,v->openSettings()),14);
         setContentView(scroll);
+    }
+    private void addSpeedControl(LinearLayout page){
+        LinearLayout card=panel(WHITE);
+        ui.add(card,ui.text("自动速度",16,INK,true),0);
+        LinearLayout track=ui.row(false);
+        track.setBackground(ui.bg(0xffedf2ee,15));
+        int d=ui.dp(4);
+        track.setPadding(d,d,d,d);
+        ui.add(card,track,12);
+        TextView detail=ui.text("",13,MUTED,false);
+        ui.add(card,detail,10);
+        TextView[] options=new TextView[3];
+        Tempo.Mode[] speeds=Tempo.Mode.values();
+        for(int i=0;i<speeds.length;i++) {
+            final int idx=i;
+            TextView b=ui.button(speeds[i].label,0,GREEN,15,42,v->{
+                prefs.edit().putInt("speed",idx).apply();
+                setSpeed(options,detail,idx);
+            });
+            b.setPadding(0,0,0,0);
+            b.setSingleLine(true);
+            ui.flex(track,b,0);options[i]=b;
+        }
+        setSpeed(options,detail,prefs.getInt("speed",0));
+        ui.add(page,card,14);
+    }
+    private void setSpeed(TextView[] buttons,TextView detail,int which) {
+        int index=Tempo.Mode.of(which).ordinal();
+        for(int i=0;i<buttons.length;i++){
+            TextView item=buttons[i];
+            boolean selected=i==index;
+            item.setSelected(selected);
+            item.setTextColor(selected?WHITE:MUTED);
+            item.setBackground(ui.bg(selected?GREEN:0,12));
+            item.setContentDescription(item.getText()+(selected?"，已选":""));
+        }
+        detail.setText(new String[]{
+            "普通局面核对成功就继续。换肤、槽位紧张或牌面异常时增加复核。",
+            "平时快速点击，三消后多看一帧，适合消除动画较慢的手机。",
+            "沿用 2.0 的出牌节奏。每次点击后都等到两帧稳定再继续。"
+        }[index]);
     }
     private String modeDescription(boolean safe) {
         return safe?"只在亮牌和槽内已有三张同图案时行动。没有确定的组合就暂停。":
@@ -112,13 +154,13 @@ public final class MainActivity extends Activity {
     }
     private void openSettings() {
         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 2"); }
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 3"); }
     }
     private void startAssistant() {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 2用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 2」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。预览模式需另选单步或自动才会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }

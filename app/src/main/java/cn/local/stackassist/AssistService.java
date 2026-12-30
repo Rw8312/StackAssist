@@ -35,6 +35,13 @@ public final class AssistService extends AccessibilityService {
     private long lastCapture, deadline;
     private final AutoPlay loop=new AutoPlay();
     private int miniId=-1;
+    private Screens reader;
+    private Tempo tempo=new Tempo(Tempo.Mode.STEADY);
+    private void loadOptions(){
+        android.content.SharedPreferences pref=getSharedPreferences("local",MODE_PRIVATE);
+        safe=pref.getBoolean("safe",false);
+        tempo=new Tempo(Tempo.Mode.of(pref.getInt("speed",0)));
+    }
     
     private boolean safe, auto;
     private Vision.Scan preview, before;
@@ -104,7 +111,7 @@ public final class AssistService extends AccessibilityService {
             auto=true;phase=Phase.ARMED;miniId=-1;
             deadline=SystemClock.uptimeMillis()+150000;
             panel.armed();
-            main.postDelayed(this::poll,700);
+            main.postDelayed(this::poll,400);
             return true;
         } catch(RuntimeException e) {hidePanel();return false;}
     }
@@ -117,17 +124,17 @@ public final class AssistService extends AccessibilityService {
         if(SystemClock.uptimeMillis()>deadline){stop("等待对局超时");return;}
         Rect b=bounds();width=b.width();height=b.height();
         int id=foreground();
-        if(id<0 || id!=miniId){main.postDelayed(this::poll,800);return;}
+        if(id<0 || id!=miniId){main.postDelayed(this::poll,510);return;}
         startWatch(id,false);
     }
     private void startWatch(int id,boolean explicit) {
         main.removeCallbacksAndMessages(null);++epoch;
         locked=id;auto=true;
-        safe=getSharedPreferences("local",MODE_PRIVATE).getBoolean("safe",false);
-        phase=Phase.WATCH;loop.reset();
+        loadOptions();
+        phase=Phase.WATCH;loop.reset();reader=null;
         deadline=SystemClock.uptimeMillis()+(explicit?18000:75000);
-        panel.running("等待稳定牌面");
-        schedule(300,0);
+        panel.running(tempo.mode.label+" · 等待稳定牌面");
+        schedule(160,0);
     }
     void direct(){
         clear();
@@ -141,7 +148,7 @@ public final class AssistService extends AccessibilityService {
     }
     private void clear(){
         ++epoch;main.removeCallbacksAndMessages(null);
-        locked=-1;preview=null;pending=null;before=null;
+        locked=-1;preview=null;pending=null;before=null;reader=null;
         loop.reset();auto=false;phase=Phase.IDLE;steps=0;
     }
     void stop(String message) {
@@ -185,7 +192,7 @@ public final class AssistService extends AccessibilityService {
     void inspect() {
         clear();
         Rect b=bounds();width=b.width();height=b.height();
-        safe=getSharedPreferences("local",MODE_PRIVATE).getBoolean("safe",false);
+        loadOptions();
         if(width>=height){stop("请竖屏打开游戏");return;}
         locked=foreground();
         if(locked<0){stop("请先进入微信游戏");return;}
@@ -201,7 +208,7 @@ public final class AssistService extends AccessibilityService {
     }
     private void schedule(long ms,int retries) {
         int ticket=epoch;
-        long delay=Math.max(ms,630-(SystemClock.uptimeMillis()-lastCapture));
+        long delay=tempo.delay(ms,SystemClock.uptimeMillis()-lastCapture);
         main.postDelayed(()->{if(epoch==ticket) capture(ticket,retries);},delay);
     }
     private void capture(int ticket,int retries) {
@@ -209,6 +216,8 @@ public final class AssistService extends AccessibilityService {
         lastCapture=SystemClock.uptimeMillis();
         long start=lastCapture;
         final int sw=width, sh=height;
+        if(reader==null)reader=new Screens();
+        final Screens source=reader;
         Runnable timeout=()->{if(ticket==epoch)stop("读取超时，请重试");};
         main.postDelayed(timeout,8000);
         try {
@@ -219,7 +228,7 @@ public final class AssistService extends AccessibilityService {
                     }
                     worker.execute(()->{
                         Vision.Scan s;
-                        try { s=Screens.consume(result,sw,sh); }
+                        try { s=source.consume(result,sw,sh); }
                         catch(RuntimeException|OutOfMemoryError e){s=new Vision.Scan().fail("无法读取屏幕");}
                         final Vision.Scan local=s;
                         main.post(()->{
@@ -236,8 +245,11 @@ public final class AssistService extends AccessibilityService {
                 @Override public void onFailure(int code) {
                     main.removeCallbacks(timeout);
                     if(ticket!=epoch) return;
-                    if((code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT || code==ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR) && retries<3) schedule(850,retries+1);
-                    else stop("系统未允许读取画面");
+                    if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && retries<3) {
+                        tempo.tooSoon();schedule(tempo.gap(),retries+1);
+                    } else if(code==ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR && retries<3) {
+                        tempo.slow();schedule(850,retries+1);
+                    } else stop("系统未允许读取画面");
                 }
             });
         } catch(RuntimeException e){stop("系统截屏不可用");}
@@ -252,14 +264,20 @@ public final class AssistService extends AccessibilityService {
                     stop(!s.good()?s.error:"未确认完整对局");return;
                 }
                 panel.progress(s.good()?"复核牌面":"等候开局或换肤");
-                schedule(s.good()?640:950,0);return;
+                schedule(s.good()?tempo.rescan(true,false):660,0);return;
             }
         } else if(phase==Phase.VERIFY) {
-            AutoPlay.Result status=loop.verify(before,pending,s,auto);
+            boolean end=pending.clears && pending.after.isEmpty() && before.board.size()==1;
+            boolean quick=auto && tempo.single(pending.clears);
+            AutoPlay.Result status=loop.verify(before,pending,s,auto,quick);
             if(status==AutoPlay.Result.WAIT) {
-                panel.progress(pending.clears && pending.after.isEmpty() && before.board.size()==1?
-                    "等待下一关":"复核换牌或换肤");
-                schedule(650,0);return;
+                boolean expected=s.good() && s.controls && pending.accepts(before,s);
+                if(!expected && !end && loop.samples==1)tempo.slow();
+                if(end || !expected || loop.samples>1)
+                    panel.progress(end?"等待下一关":tempo.mode.label+" · 复核牌面");
+                int pause=tempo.rescan(expected,end);
+                if(s.good() && before.samePosition(s)) pause=Math.max(pause,610);
+                schedule(pause,0);return;
             }
             if(status==AutoPlay.Result.STOP) {
                 if(pending.clears && pending.after.isEmpty() && before.board.size()==1)
@@ -274,6 +292,7 @@ public final class AssistService extends AccessibilityService {
                 panel.progress("核对后重试一次");
                 tap(s,fresh);return;
             }
+            tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL);
             before=null;pending=null;
             if(!auto){stop("单步完成");return;}
         } else if(phase==Phase.CHECK) {
@@ -326,9 +345,10 @@ public final class AssistService extends AccessibilityService {
                 panel.overlaps(x,y) || locked==-1 || foreground()!=locked || obscured(x,y)) {
             stop("位置或窗口不安全");return;
         }
+        tempo.start(SystemClock.uptimeMillis());
         Path path=new Path();path.moveTo(x,y);
         GestureDescription gesture=new GestureDescription.Builder()
-            .addStroke(new GestureDescription.StrokeDescription(path,0,65)).build();
+            .addStroke(new GestureDescription.StrokeDescription(path,0,auto?tempo.press(loop.retried):65)).build();
         final int ticket=epoch;
         phase=Phase.TAP;pending=move;before=scan;
         Runnable timeout=()->{ if(epoch==ticket && phase==Phase.TAP) stop("点击超时"); };
@@ -340,8 +360,9 @@ public final class AssistService extends AccessibilityService {
                     if(epoch!=ticket || phase!=Phase.TAP)return;
                     if(!loop.retried)++steps;
                     phase=Phase.VERIFY;
-                    panel.progress((auto?"自动":"单步")+" · 第 "+steps+" 步\n"+move.reason);
-                    schedule(move.clears?800:610,0);
+                    panel.progress((auto?tempo.label():"单步")+" · "+steps+"\n"+move.reason);
+                    int settle=auto?tempo.after(move.clears):(move.clears?800:610);
+                    schedule(settle,0);
                 }
                 @Override public void onCancelled(GestureDescription g){
                     if(epoch==ticket)stop("点击被中断");

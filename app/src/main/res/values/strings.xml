@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">叠牌助手 2</string>
+    <string name="app_name">叠牌助手 3</string>
     <string name="service_description">用于微信《羊了个羊》竖屏对局。通过前台窗口判断是否处于微信。开启自动后会在小游戏窗口截屏分析，识别到稳定牌面即自动点击。也可使用预览浮窗单步选牌。用停止或关闭按钮结束。无联网权限，不保存截图。</string>
     <style name="Theme.Stack" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>

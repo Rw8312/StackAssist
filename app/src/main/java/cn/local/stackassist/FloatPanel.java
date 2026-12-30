@@ -31,7 +31,7 @@ final class FloatPanel {
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         if(mark) p.layoutInDisplayCutoutMode=LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         else p.y=ui.dp(3);
-        p.setTitle("叠牌助手 2");
+        p.setTitle("叠牌助手 3");
         return p;
     }
     void show() {
@@ -80,7 +80,7 @@ final class FloatPanel {
         action("停止",ORANGE,DARK,v->service.stop("已停止"));exit();
     }
     void running(String s) {
-        removeMarks();message(s,165);
+        removeMarks();message(s,174);
         action("停止",ORANGE,0xff482006,v->service.stop("已停止"));exit();
     }
     void progress(String s) { if(label!=null) label.setText(s); }

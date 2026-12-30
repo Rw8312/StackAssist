@@ -38,7 +38,11 @@ final class Screens {
         b.getPixels(data,0,Vision.W,0,0,Vision.W,b.getHeight());
         return Vision.read(data,b.getHeight());
     }
-    static Vision.Scan consume(AccessibilityService.ScreenshotResult res, int w,int h) {
+    // Confined to a single worker and a single session. No persisted frames.
+    private final Vision.Frames frames=new Vision.Frames();
+    private int[] storage;
+    private int lastInset=-1;
+    Vision.Scan consume(AccessibilityService.ScreenshotResult res, int w,int h) {
         Bitmap hw=null, cpu=null, normalized=null;
         try(HardwareBuffer buffer=res.getHardwareBuffer()) {
             if(buffer.getWidth()!=w || buffer.getHeight()!=h)
@@ -48,7 +52,15 @@ final class Screens {
             cpu=hw.copy(Bitmap.Config.ARGB_8888,false);
             int left=inset(cpu);
             normalized=normalize(cpu,left);
-            Vision.Scan scan=read(normalized);scan.inset=left;return scan;
+            if(lastInset!=left){frames.clear();lastInset=left;}
+            int size=normalized.getHeight()*Vision.W;
+            if(storage==null || storage.length!=size)storage=new int[size];
+            normalized.getPixels(storage,0,Vision.W,0,0,Vision.W,normalized.getHeight());
+            Vision.Scan scan;
+            try { scan=frames.read(storage,normalized.getHeight()); }
+            finally { java.util.Arrays.fill(storage,0); }
+            scan.inset=left;
+            return scan;
         } finally {
             if(normalized!=null) normalized.recycle();
             if(cpu!=null) cpu.recycle();

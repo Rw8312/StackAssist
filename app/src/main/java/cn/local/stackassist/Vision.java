@@ -3,8 +3,9 @@ package cn.local.stackassist;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Arrays;
 
-/** Stateless outside one capture. Uses normalized screen coordinates; no template files. */
+/** Normalized screen coordinates. Optional per-session row cache, no template files. */
 final class Vision {
     static final int W = 600;
     static final int N = 14;
@@ -83,33 +84,116 @@ final class Vision {
         }
     }
 
+    /**
+     * One per recognition worker. Only a validated game area can seed reuse.
+     * Compare every pixel, never infer that a matching hash means a matching
+     * board. Scratch storage is not accessible to the planner or previous scans.
+     */
+    static final class Frames {
+        private Work work;
+        Scan read(int[] data,int height) {
+            if(height<850 || height>1660 || data.length!=height*W) {
+                clear();return new Scan().fail("请使用完整竖屏画面");
+            }
+            if(work==null || work.h!=height)work=new Work(height,true);
+            try {
+                Scan s=new Vision(data,work).run();
+                if(s.good() && s.controls)work.commit(data,s);
+                else clear();
+                return s;
+            } catch(RuntimeException|Error failure) {clear();throw failure;}
+        }
+        void clear(){work=null;}
+    }
+    private static final class Work {
+        final int h;
+        final byte[] cream,edge,wood,honey;
+        final int[] prior,changed;
+        final Tile[][] rows;
+        short[] marks;
+        int rail;
+        boolean gold, reuse;
+        static final Tile[] NONE=new Tile[0];
+        Work(int h,boolean continuous) {
+            this.h=h;int size=W*h;
+            cream=new byte[size];edge=new byte[size];wood=new byte[size];honey=new byte[size];
+            prior=continuous?new int[size]:null;
+            rows=continuous?new Tile[h*3][]:null;
+            changed=new int[h+1];
+        }
+        void commit(int[] data,Scan s){
+            // Exclude system bars and the region at or below the tray.
+            int start=60*W,end=W*s.rail;
+            System.arraycopy(data,start,prior,start,end-start);
+            if(s.rail<rail)Arrays.fill(prior,end,W*rail,0);
+            rail=s.rail;gold=s.gold;
+        }
+        boolean sameRow(int y,int[] data){
+            if(y<60 || y>=rail || prior==null)return false;
+            int start=y*W;
+            for(int i=start;i<start+W;i++)if(prior[i]!=data[i])return false;
+            return true;
+        }
+        void layout(Scan s){
+            reuse=rows!=null && rail==s.rail && gold==s.gold;
+            if(!reuse && rows!=null)Arrays.fill(rows,null);
+        }
+        boolean untouched(int y,int radius){
+            return reuse && changed[Math.min(h,y+radius+1)]==changed[Math.max(0,y-radius)];
+        }
+        boolean restore(int key,int y,List<Tile> out){
+            if(!untouched(y,64) || rows[key]==null)return false;
+            for(Tile t:rows[key]){
+                // An earlier Scan may still be checked by the service. No
+                // mutable group, exposure or reserve information is shared.
+                Tile copy=new Tile(t.x,t.y,t.side,t.fit,t.patch);
+                copy.gold=t.gold;out.add(copy);
+            }
+            return true;
+        }
+        void save(int key,int start,List<Tile> out) {
+            if(rows==null)return;
+            rows[key]=start==out.size()?NONE:out.subList(start,out.size()).toArray(NONE);
+        }
+    }
+    private final Work work;
     private final int[] pixels;
     private final int h;
-    private final byte[] cream, edge, wood, honey;
+    private final byte[] cream,edge,wood,honey;
     private final Scan scan=new Scan();
-    private Vision(int[] data, int height) {
-        pixels=data; h=height; scan.h=h;
-        cream=new byte[W*h]; edge=new byte[W*h]; wood=new byte[W*h]; honey=new byte[W*h];
+    private Vision(int[] data,Work work) {
+        this.work=work; pixels=data; scan.h=h=work.h;
+        cream=work.cream;edge=work.edge;wood=work.wood;honey=work.honey;
     }
-
     static Scan read(int[] pixels, int height) {
         if(height<850 || height>1660 || pixels.length!=height*W)
             return new Scan().fail("请使用完整竖屏画面");
-        return new Vision(pixels,height).run();
+        return new Vision(pixels,new Work(height,false)).run();
     }
-
-    private Scan run() {
-        int grass=0, margins=0;
+    private boolean greenFallback(){
+        int grass=0,margins=0;
         for(int i=0;i<pixels.length;i++) {
             int c=pixels[i],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
             if(g>=218 && r>=134 && r<=228 && g-r>=25 && g-b>=62 && b>=77) {
                 ++grass;
                 if(i%W<38 || i%W>=W-38) margins++;
             }
-            if(r>=216 && g>=219 && b>=152 && g-r<34 && r-b<101) cream[i]=1;
-            if(r<173 && g<173 && b<152) edge[i]=1;
-            if(r>=220 && g>=166 && g<=240 && b<164 && r-g>=8 && g-b>=50) honey[i]=1;
-            if(r>73 && r<237 && g>35 && g<176 && r-g>21 && g-b>18 && b<109) wood[i]=1;
+        }
+        return grass>=W*h*.105 && margins>=76*h*.18;
+    }
+    private Scan run() {
+        int bottom=(int)(h*.52);
+        for(int y=0;y<h;y++) {
+            boolean changed=!work.sameRow(y,pixels);
+            work.changed[y+1]=work.changed[y]+(changed?1:0);
+            if(!changed) continue;
+            for(int i=y*W, end=i+W;i<end;i++){
+                int c=pixels[i],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                cream[i]=(byte)((r>=216 && g>=219 && b>=152 && g-r<34 && r-b<101)?1:0);
+                edge[i]=(byte)((r<173 && g<173 && b<152)?1:0);
+                honey[i]=(byte)((r>=220 && g>=166 && g<=240 && b<164 && r-g>=8 && g-b>=50)?1:0);
+                if(y>=bottom) wood[i]=(byte)((r>73 && r<237 && g>35 && g<176 && r-g>21 && g-b>18 && b<109)?1:0);
+            }
         }
         int rail=findGoldRack();
         scan.gold=rail>=0;
@@ -117,7 +201,8 @@ final class Vision {
         if(rail<0) return scan.fail("未找到完整的七格槽");
         scan.rail=rail;
         scan.controls=hasTools(rail);
-        if(!scan.controls && (grass<W*h*.105 || margins<76*h*.18))
+        work.layout(scan);
+        if(!scan.controls && !greenFallback())
             return scan.fail("尚未确认对局画面");
         boolean space=false;
         for(int i=0;i<7;i++) {
@@ -145,6 +230,8 @@ final class Vision {
         if(!scan.gold && candidates.size()<100) {
             collect(86,94,rail-5,3,candidates);
             collect(98,94,rail-5,3,candidates);
+        } else if(work.rows!=null && !scan.gold) {
+            Arrays.fill(work.rows,h,3*h,null);
         }
         candidates.sort(Comparator.comparingDouble((Tile a)->a.fit).reversed());
         for(Tile t:candidates) {
@@ -224,26 +311,37 @@ final class Vision {
         return (l+r+t+b+52-side-vert+(52-outer)*.35)/122.2;
     }
     private void collectGold(List<Tile> out){
-        int[] marks=new int[W*h];
-        for(int y=100;y<scan.rail-44;y++)for(int x=38;x<W-38;x++) {
-            int a=y*W+x;
-            if(honey[a-27*W-27]+honey[a-27*W+27]+honey[a+27*W-27]+honey[a+27*W+27]<3)continue;
-            double score=biscuitScore(x,y);
-            if(score>=.67)marks[a]=(int)(score*10000);
-        }
-        for(int y=100;y<scan.rail-44;y++)for(int x=38;x<W-38;x++) {
-            int a=y*W+x,score=marks[a];
-            if(score==0)continue;
-            boolean peak=true;
-            for(int j=-5;j<=5&&peak;j++)for(int i=-5;i<=5;i++) {
-                int k=a+j*W+i;
-                if(marks[k]>score || (marks[k]==score && k<a)){peak=false;break;}
+        if(work.marks==null)work.marks=new short[W*h];
+        short[] marks=work.marks;
+        if(!work.reuse)Arrays.fill(marks,(short)0);
+        for(int y=100;y<scan.rail-44;y++) {
+            if(work.untouched(y,44))continue;
+            Arrays.fill(marks,y*W,y*W+W,(short)0);
+            for(int x=38;x<W-38;x++) {
+                int a=y*W+x;
+                if(honey[a-27*W-27]+honey[a-27*W+27]+honey[a+27*W-27]+honey[a+27*W+27]<3)continue;
+                double score=biscuitScore(x,y);
+                if(score>=.67)marks[a]=(short)(score*10000);
             }
-            if(!peak)continue;
-            int[] desc=describe(x,y,CARD);
-            if(desc==null)continue;
-            Tile tile=new Tile(x,y,CARD,score/10000.,desc);
-            tile.gold=true;out.add(tile);
+        }
+        for(int y=100;y<scan.rail-44;y++){
+            if(work.restore(y,y,out))continue;
+            int start=out.size();
+            for(int x=38;x<W-38;x++) {
+                int a=y*W+x,score=marks[a];
+                if(score==0)continue;
+                boolean peak=true;
+                for(int j=-5;j<=5&&peak;j++)for(int i=-5;i<=5;i++) {
+                    int k=a+j*W+i;
+                    if(marks[k]>score || (marks[k]==score && k<a)){peak=false;break;}
+                }
+                if(!peak)continue;
+                int[] desc=describe(x,y,CARD);
+                if(desc==null)continue;
+                Tile tile=new Tile(x,y,CARD,score/10000.,desc);
+                tile.gold=true;out.add(tile);
+            }
+            work.save(y,start,out);
         }
     }
 
@@ -268,6 +366,9 @@ final class Vision {
     private void collect(int s,int top,int bottom,int step,List<Tile> out) {
         final int d=(int)(s*.374), half=s/2;
         for(int y=top+half;y<bottom-half;y+=step) {
+            int key=(s==CARD?0:s==86?h:2*h)+y;
+            if(work.restore(key,y,out))continue;
+            int start=out.size();
             for(int x=half+2;x<W-half-2;x+=step) {
                 int off=y*W+x;
                 int corners=cream[off-d*W-d]+cream[off-d*W+d]+cream[off+d*W-d]+cream[off+d*W+d];
@@ -275,6 +376,7 @@ final class Vision {
                 Tile tile=tileAt(x,y,s,true);
                 if(tile!=null) { out.add(tile); x+=s/6; }
             }
+            work.save(key,start,out);
         }
     }
 
@@ -306,11 +408,16 @@ final class Vision {
             }
             if(b<3 || c<4 || e<4 || b+c+e<20 || (s>CARD && a<5)) return null;
         }
-        int l=stroke(mid-half,1,W,s,pad),r=stroke(mid+half,-1,W,s,pad);
-        int t=stroke(mid-half*W,W,1,s,board && s==CARD?10:pad),b=stroke(mid+half*W,-W,1,s,pad);
+        int min=board?157:122;
+        int l=stroke(mid-half,1,W,s,pad);
+        if((l>>8)<min)return null;
+        int r=stroke(mid+half,-1,W,s,pad);
+        if((r>>8)<min)return null;
+        int b=stroke(mid+half*W,-W,1,s,pad);
+        if((b>>8)<min)return null;
+        int t=stroke(mid-half*W,W,1,s,board && s==CARD?10:pad);
         int sum=(l>>8)+(r>>8)+(t>>8)+(b>>8);
-        if(Math.min(Math.min(l,r),Math.min(t,b))>>8 < (board?157:122) ||
-                sum<(board?(s==CARD?960:1180):925)) return null;
+        if((t>>8)<min || sum<(board?(s==CARD?960:1180):925)) return null;
         int left=x-half+(l&255)-32,right=x+half-(r&255)+32;
         int top=y-half+(t&255)-32,bottom=y+half-(b&255)+32;
         int width=right-left,height=bottom-top;
@@ -329,12 +436,16 @@ final class Vision {
     private int[] describe(int x,int y,int s) {
         int[] a=new int[N*N*3]; int k=0, ink=0;
         float z=.84f*s/N;
+        int[] xs=new int[N*4], ys=new int[N*4];
+        for(int k0=0;k0<N*4;k0++) {
+            float f=(k0/4-N/2+(k0%4+.5f)/4)*z;
+            xs[k0]=Math.round(x+f);
+            ys[k0]=Math.round(y+f)*W;
+        }
         for(int row=0;row<N;row++) for(int col=0;col<N;col++) {
             int r=0,g=0,b=0;
             for(int v=0;v<4;v++) for(int u=0;u<4;u++) {
-                int ax=Math.round(x+(col-N/2+(u+.5f)/4)*z);
-                int ay=Math.round(y+(row-N/2+(v+.5f)/4)*z);
-                int p=pixels[ay*W+ax];
+                int p=pixels[ys[row*4+v]+xs[col*4+u]];
                 r+=(p>>16)&255; g+=(p>>8)&255; b+=p&255;
             }
             if(scan.gold ? (r/16<209 || g/16<161 || b/16>182 || b/16<80) :
