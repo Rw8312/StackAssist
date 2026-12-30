@@ -6,7 +6,7 @@ import java.util.*;
 /** Beam over legal triples, not over screen events. All conditioning on a hint
  * stays in the search. A physical action can reference only an original Tile. */
 final class DeepPlan {
-    static final int DEPTH=12, WIDTH=8;
+    static final int DEPTH=12, WIDTH=8, MAX_EXPANSIONS=1100;
     final List<Tile[]> visible=new ArrayList<>();
     final Planner.Move first;
     final int depth;
@@ -120,10 +120,10 @@ final class DeepPlan {
         State run(){
             State[] beam={new State(s)};
             State best=null;
-            for(int depth=0;depth<DEPTH && expansions<1100;depth++){
+            for(int depth=0;depth<DEPTH && expansions<MAX_EXPANSIONS;depth++){
                 next.clear();
                 for(State state:beam){
-                    if(expansions>=1100)break;
+                    if(expansions>=MAX_EXPANSIONS)break;
                     expand(state);
                 }
                 if(next.isEmpty())break;
@@ -136,7 +136,7 @@ final class DeepPlan {
             boolean any=false;
             for(int g=1;g<tiles.length;g++){
                 int need=3-state.held[g];
-                if(state.filled+need>7)continue;
+                if(need<1 || need>3 || state.filled+need>7)continue;
                 int k=0,alt=-1;
                 for(int a:tiles[g])if(!state.used.get(a)){
                     if(k==need){alt=a;break;}choices[k++]=a;
@@ -155,7 +155,7 @@ final class DeepPlan {
             // When no visible set fits, consider ways to free a match.
             for(int g=1;g<tiles.length;g++){
                 int need=3-state.held[g],k=0;
-                if(hints[g].length==0 || state.filled+need>7)continue;
+                if(need<1 || need>3 || hints[g].length==0 || state.filled+need>7)continue;
                 for(int a:tiles[g])if(!state.used.get(a) && k<need)choices[k++]=a;
                 if(k<need)combinations(state,g,need,k,k,0,1);
             }
@@ -163,7 +163,7 @@ final class DeepPlan {
         void combinations(State p,int g,int need,int direct,int used,int from,double confidence){
             if(used==need){add(p,g,need,direct,confidence);return;}
             int tried=0;
-            for(int j=from;j<hints[g].length && tried<5 && expansions<1100;j++){
+            for(int j=from;j<hints[g].length && tried<5 && expansions<MAX_EXPANSIONS;j++){
                 int id=hints[g][j];
                 if(p.used.get(id))continue;
                 Underlay.Hint h=s.hints.get(id-n);
@@ -173,6 +173,7 @@ final class DeepPlan {
             }
         }
         void add(State p,int g,int need,int direct,double confidence){
+            if(expansions>=MAX_EXPANSIONS || need<1 || need>3)return;
             expansions++;
             int len=0;
             // Union of prerequisites; exclude already removed and shared blockers.

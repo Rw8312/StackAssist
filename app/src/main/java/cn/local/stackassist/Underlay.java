@@ -36,16 +36,25 @@ final class Underlay {
 
     private void find() {
         List<Hint> choices=new ArrayList<>();
-        List<Integer> tested=new ArrayList<>();
+        // Every occupied six-pixel cell contains at most one accepted point.
+        // Look in the nine neighboring cells instead of linearly scanning
+        // all preceding probes. Keep exactly the previous order/tolerance.
+        final int gridW=(W+5)/6;
+        final int[] tested=new int[gridW*((s.h+5)/6)];
+        Arrays.fill(tested,-1);
         for(Tile t:s.board) {
             if(t.side>81) continue;
             t.reserve=stack(t);
             for(int y=t.y-36;y<=t.y+36;y+=36) for(int x=t.x-36;x<=t.x+36;x+=36) {
                 if(x<36 || x>=W-36 || y<95 || y>=s.rail-40 || x==t.x && y==t.y) continue;
                 boolean duplicate=false;
-                for(int k:tested) if(Math.abs(k%W-x)<6 && Math.abs(k/W-y)<6) {duplicate=true; break;}
+                int gx=x/6,gy=y/6;
+                for(int j=gy-1;j<=gy+1&&!duplicate;j++)for(int i=gx-1;i<=gx+1;i++){
+                    int k=tested[j*gridW+i];
+                    if(k>=0 && Math.abs(k%W-x)<6 && Math.abs(k/W-y)<6){duplicate=true;break;}
+                }
                 if(duplicate) continue;
-                tested.add(y*W+x);
+                tested[gy*gridW+gx]=y*W+x;
                 Hint candidate=readAt(x,y);
                 if(candidate!=null)choices.add(candidate);
             }

@@ -1,0 +1,17 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=StackAssist Local Build
+Signer #1 certificate SHA-256 digest: bb5726b078d74e1d8fd08b6853e2aca6146c047c7cdea69ac455b73b52ac23d6
+Signer #1 certificate SHA-1 digest: e90451948a0e7cb790f992e6dab11f7dc86d25b6
+Signer #1 certificate MD5 digest: 5e4f04dfc2ce3b852f1058a77d586daf
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: 1c128ae82cfb14f1f332f7afb729b41e214d8151f47eeeb050f9cd2890097f67
+Signer #1 public key SHA-1 digest: 6d83b43931ed3370c48e6489eb0fb5200c5a901a
+Signer #1 public key MD5 digest: 2d744c0f2d0de2ef6c83028f569108cc

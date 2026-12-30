@@ -23,6 +23,8 @@ final class Vision {
             this.x = x; this.y = y; this.side = side; this.fit = fit; this.patch = patch;
         }
         double distance(Tile other) {
+            if(other==null || patch==null || other.patch==null || patch.length==0 || patch.length!=other.patch.length)
+                return Double.POSITIVE_INFINITY;
             int d=0;
             for(int i=0; i<patch.length; ++i) d += Math.abs(patch[i]-other.patch[i]);
             double raw=(double)d/patch.length;
@@ -44,7 +46,7 @@ final class Vision {
         }
         boolean sameIcon(Tile other) {
             // Larger colour displacement for an icon moving from a cream to a honey face.
-            return distance(other) <= (gold==other.gold ? MATCH : 32.0);
+            return other!=null && distance(other) <= (gold==other.gold ? MATCH : 32.0);
         }
     }
 
@@ -78,28 +80,48 @@ final class Vision {
 
         // Order can change as the game inserts the new tile next to a matching one.
         boolean sameRack(List<Tile> expected) {
-            if(expected.size()!=rack.size()) return false;
-            return match(0, 0, expected);
-        }
-        private boolean match(int i, int mask, List<Tile> expected) {
-            if(i==rack.size()) return true;
-            for(int j=0; j<rack.size(); ++j) {
-                if((mask & (1<<j))==0 && rack.get(i).sameIcon(expected.get(j))
-                        && match(i+1,mask|(1<<j),expected)) return true;
+            int n=rack.size();
+            if(expected==null || expected.size()!=n || n>7) return false;
+            // Build the compatibility matrix once, then match the tray as a
+            // multiset with at most 2^7 reachable subsets. Duplicate icons
+            // cannot consume the same physical slot.
+            int[] candidates=new int[n];
+            for(int i=0;i<n;i++){
+                for(int j=0;j<n;j++)if(rack.get(i).sameIcon(expected.get(j)))candidates[i]|=1<<j;
+                if(candidates[i]==0)return false;
             }
-            return false;
+            boolean[] reachable=new boolean[1<<n];reachable[0]=true;
+            for(int mask=0;mask<reachable.length-1;mask++)if(reachable[mask]){
+                int next=candidates[Integer.bitCount(mask)]&~mask;
+                while(next!=0){int bit=Integer.lowestOneBit(next);reachable[mask|bit]=true;next^=bit;}
+            }
+            return reachable[reachable.length-1];
         }
         boolean samePosition(Scan ref) {
             if(ref==null || !good() || !ref.good() || h!=ref.h || inset!=ref.inset || Math.abs(rail-ref.rail)>3 ||
                     board.size()!=ref.board.size() || !sameRack(ref.rack)) return false;
-            for(Tile t:ref.board) {
-                boolean found=false;
-                for(Tile p:board) if(Math.abs(t.x-p.x)<=5 && Math.abs(t.y-p.y)<=5 && t.sameIcon(p)) {
-                    found=true; break;
-                }
-                if(!found) return false;
+            // One-to-one assignment. Greedy matching can accept two nearby
+            // observations against one card or miss a legitimate ambiguous
+            // ordering. Augmenting paths are cheap because candidates are local.
+            return preserves(ref.board,board,5);
+        }
+        static boolean preserves(List<Tile> old,List<Tile> now,int tolerance) {
+            if(old.size()>now.size() || old.size()>72 || now.size()>72)return false;
+            boolean[][] matches=new boolean[old.size()][now.size()];
+            for(int i=0;i<old.size();i++)for(int j=0;j<now.size();j++){
+                Tile a=old.get(i),b=now.get(j);
+                matches[i][j]=Math.abs(a.x-b.x)<=tolerance && Math.abs(a.y-b.y)<=tolerance && a.sameIcon(b);
             }
+            int[] owner=new int[now.size()];Arrays.fill(owner,-1);
+            for(int i=0;i<old.size();i++)if(!assign(i,matches,owner,new boolean[now.size()]))return false;
             return true;
+        }
+        private static boolean assign(int from,boolean[][] matches,int[] owner,boolean[] seen){
+            for(int j=0;j<owner.length;j++)if(matches[from][j]&&!seen[j]){
+                seen[j]=true;
+                if(owner[j]<0 || assign(owner[j],matches,owner,seen)){owner[j]=from;return true;}
+            }
+            return false;
         }
     }
 
@@ -111,10 +133,10 @@ final class Vision {
     static final class Frames {
         private Work work;
         Scan read(int[] data,int height) {
-            if(height<850 || height>1660 || data.length!=height*W) {
+            if(height<850 || height>1660 || data==null || data.length!=height*W) {
                 clear();return new Scan().fail("请使用完整竖屏画面");
             }
-            if(work==null || work.h!=height)work=new Work(height,true);
+            if(work==null || work.h!=height){clear();work=new Work(height,true);}
             try {
                 Vision current=new Vision(data,work);
                 Scan s;
@@ -126,7 +148,10 @@ final class Vision {
                 return s;
             } catch(RuntimeException|Error failure) {clear();throw failure;}
         }
-        void clear(){work=null;}
+        void clear(){
+            if(work!=null && work.prior!=null)Arrays.fill(work.prior,0);
+            work=null;
+        }
     }
     private static final class Work {
         final int h;
@@ -190,7 +215,7 @@ final class Vision {
         cream=work.cream;edge=work.edge;wood=work.wood;honey=work.honey;
     }
     static Scan read(int[] pixels, int height) {
-        if(height<850 || height>1660 || pixels.length!=height*W)
+        if(height<850 || height>1660 || pixels==null || pixels.length!=height*W)
             return new Scan().fail("请使用完整竖屏画面");
         return new Vision(pixels,new Work(height,false)).run();
     }
@@ -524,12 +549,17 @@ final class Vision {
     private boolean classify() {
         List<Tile> all=new ArrayList<>(scan.rack);
         all.addAll(scan.board);
+        // Descriptors do not mutate during classification. Each expensive
+        // colour/offset distance is computed at most once per pair.
+        double[][] distances=new double[all.size()][];
         for(int i=0;i<all.size();++i) {
             Tile tile=all.get(i);
+            distances[i]=new double[i];
             int group=0;
             for(int j=0;j<i;++j) {
                 Tile other=all.get(j);
-                if(tile.sameIcon(other)) {
+                double d=distances[i][j]=tile.distance(other);
+                if(d <= (tile.gold==other.gold ? MATCH : 32.0)) {
                     if(group!=0 && group!=other.group) {
                         int old=other.group;
                         for(int k=0;k<i;k++) if(all.get(k).group==old) all.get(k).group=group;
@@ -541,7 +571,7 @@ final class Vision {
         }
         for(int i=0;i<all.size();i++) for(int j=0;j<i;j++) {
             Tile a=all.get(i),b=all.get(j);
-            if(a.group==b.group && a.distance(b)>MATCH+4) return false;
+            if(a.group==b.group && distances[i][j]>MATCH+4) return false;
         }
         int[] freq=new int[scan.groups+1];
         for(Tile t:scan.rack) if(++freq[t.group]>2) return false;

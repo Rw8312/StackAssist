@@ -1,0 +1,4 @@
+vision simple repeated N=120 avg_ms=1.656 p50_ms=1.500 p95_ms=1.991
+vision simple changing N=120 avg_ms=4.118 p50_ms=3.409 p95_ms=7.602
+vision dense repeated N=120 avg_ms=6.233 p50_ms=4.435 p95_ms=24.503
+vision dense changing N=120 avg_ms=9.337 p50_ms=6.533 p95_ms=24.225

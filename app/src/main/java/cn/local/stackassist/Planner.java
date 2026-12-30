@@ -36,16 +36,9 @@ final class Planner {
             // Pause on a shuffle, dialog or screen replacement, even if the tray still matches.
             boolean parked=before.parked(tile);
             if(parked && !sameParkedRow(before,next))return false;
-            int missing=0;
-            for(Tile p:before.board) {
-                if(p==tile || (parked && before.parked(p))) continue;
-                boolean remains=false;
-                for(Tile q:next.board) if(Math.abs(p.x-q.x)<=6 && Math.abs(p.y-q.y)<=6 && p.sameIcon(q)){
-                    remains=true;break;
-                }
-                if(!remains) ++missing;
-            }
-            return missing==0;
+            List<Tile> unchanged=new ArrayList<>();
+            for(Tile p:before.board)if(p!=tile && !(parked && before.parked(p)))unchanged.add(p);
+            return Scan.preserves(unchanged,next.board,6);
         }
         private boolean sameParkedRow(Scan before, Scan next) {
             // Allow a horizontal re-centering of the remaining 0..2 parked
@@ -66,6 +59,7 @@ final class Planner {
 
     static Move plan(Scan scan,boolean cautious) {
         if(!scan.good()) return new Move(scan,null,scan.error);
+        if(!validGroups(scan)) return new Move(scan,null,"识别分组不完整");
         int occupied=scan.rack.size();
         if(occupied>=7) return new Move(scan,null,"卡槽已满");
         int[] held=new int[scan.groups+1], seen=new int[scan.groups+1];
@@ -117,6 +111,19 @@ final class Planner {
         return new Move(scan,best,best==null?"无可行牌路，等待牌面变化":"尝试翻开下层");
     }
 
+    private static boolean validGroups(Scan s) {
+        if(s.groups<0 || s.groups>128 || s.board.size()>72)return false;
+        for(Tile t:s.board)if(t.group<1 || t.group>s.groups)return false;
+        int[] count=new int[s.groups+1];
+        for(Tile t:s.rack)if(t.group<1 || t.group>s.groups || ++count[t.group]>2)return false;
+        // Forecast accesses hint group and blocker indexes directly. A partial
+        // or inconsistent scan must stop before any indexing or gesture.
+        for(Underlay.Hint h:s.hints){
+            if(h.group<1 || h.group>s.groups || h.blockers==null)return false;
+            for(int b:h.blockers)if(b<0 || b>=s.board.size())return false;
+        }
+        return true;
+    }
     static double value(Tile t) {
         double center=1-Math.min(1,Math.abs(t.x-300)/260.0);
         return t.uncover*1.45+center*.8+t.fit*2+(t.side>82?12:0);

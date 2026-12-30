@@ -300,4 +300,27 @@ public class RecoveryTest {
             assertEquals(444,t.x,5);assertEquals(792,t.y,5);
         }
     }
+    @Test public void supersededCaptureScheduleDispatchesOnlyTheLatestRequest()throws Exception{
+        Vision.Scan unknown=new Vision.Scan().fail("synthetic incomplete frame");
+        h.handle.invoke(h.service,unknown,0);
+        h.handle.invoke(h.service,unknown,0);
+        h.waitMs(900);
+        assertEquals(1,DisplayHost.requests);
+        phase("WATCH");
+        assertEquals(0,h.gestures());
+    }
+    @Test public void expiredVerificationStopsEvenWithAValidFrame()throws Exception{
+        toolFrame(0,340,true);
+        toolFrame(0,340,true);
+        phase("TAP");
+        h.expect(1,1);phase("VERIFY");
+        java.lang.reflect.Field expires=AssistService.class.getDeclaredField("verifyUntil");
+        expires.setAccessible(true);
+        expires.setLong(h.service,android.os.SystemClock.uptimeMillis()-1);
+        toolFrame(0,340,true);
+        phase("IDLE");
+        assertEquals(1,h.gestures());
+        assertTrue(panel().label.getText().toString().contains("结果核对超时"));
+    }
+
 }

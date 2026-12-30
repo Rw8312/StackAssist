@@ -27,7 +27,7 @@ final class FloatPanel {
                 WRAP_CONTENT,TYPE_ACCESSIBILITY_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         p.y=ui.dp(3);
-        p.setTitle("叠牌助手 3.5");
+        p.setTitle("叠牌助手 4.0");
         return p;
     }
     void show() {
@@ -73,7 +73,7 @@ final class FloatPanel {
         message(s,174);
         action("停止",ORANGE,0xff482006,v->service.stop("已停止"));exit();
     }
-    void progress(String s) { if(label!=null) label.setText(s); }
+    void progress(String s) { if(label!=null && !s.contentEquals(label.getText()))label.setText(s); }
     boolean overlaps(float x,float y) {
         if(bar==null || !bar.isShown() || bar.getWidth()<=0) return true;
         int[] pos=new int[2];bar.getLocationOnScreen(pos);

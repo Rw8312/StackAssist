@@ -1,0 +1,22 @@
+PASS: 16728 checks including 6,000 randomized positions.
+FAST ideal timer schedule, no device processing: 360 / 391 ms
+BALANCED ideal timer schedule, no device processing: 460 / 998 ms
+STEADY ideal timer schedule, no device processing: 1325 / 1515 ms
+PASS: 2011 speed and cache checks.
+FAST delayed=false confirmed=12 poststep frames=16
+FAST delayed=true confirmed=12 poststep frames=27
+BALANCED delayed=false confirmed=12 poststep frames=18
+BALANCED delayed=true confirmed=12 poststep frames=27
+STEADY delayed=false confirmed=12 poststep frames=24
+STEADY delayed=true confirmed=12 poststep frames=30
+All 12 subsets of two/three touches classified.
+Simulated two skins, two and three fingers, final set and new level passed.
+PASS: 148 multi-touch checks.
+All 64 delivery patterns checked, six accepted in one result frame.
+Ideal timers for six: 3.1=1526 ms, 3.2=810 ms including a 500 ms tap chain.
+PASS: 604 sequence and timing checks.
+PASS: 12758 deep planning / cadence assertions.
+10 types, 10 stacks, 1000 trials: old=100 new(blind)=155 new(partial)=474 new(noisy)=448 better=383 worse=35
+Seeds completing only with old policy: 170163 170166 170171 170205 170227 170235 170261 170276 170310 170393 170463 170467 170475 170518 170530 170597 170606 170658 170669 170674 170688 170710 170752 170760 170786 170830 170873 170892 170930 170946 170954 170972 171033 171111 171113 
+12 types, 9 stacks, 1000 trials: old=0 new(blind)=2 new(partial)=36 new(noisy)=26 better=26 worse=0
+14 types, 12 stacks, 1000 trials: old=0 new(blind)=0 new(partial)=58 new(noisy)=44 better=44 worse=0

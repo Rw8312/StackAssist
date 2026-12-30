@@ -31,9 +31,9 @@ public class StartTest {
         ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup();
         MainActivity m=controller.get();
         PackageManager pm=m.getPackageManager();
-        assertEquals("cn.local.stackassist34", m.getPackageName());
-        assertEquals("叠牌助手 3.5", m.getApplicationInfo().loadLabel(pm).toString());
-        Intent launcher=pm.getLaunchIntentForPackage("cn.local.stackassist34");
+        assertEquals("cn.local.stackassist4", m.getPackageName());
+        assertEquals("叠牌助手 4.0", m.getApplicationInfo().loadLabel(pm).toString());
+        Intent launcher=pm.getLaunchIntentForPackage("cn.local.stackassist4");
         assertNotNull(launcher);
         assertEquals("cn.local.stackassist.MainActivity",launcher.getComponent().getClassName());
         System.out.println("Launcher "+launcher.getComponent());
@@ -41,7 +41,7 @@ public class StartTest {
             pm.getServiceInfo(new ComponentName(m,AssistService.class),0).permission);
         assertEquals(PackageManager.PERMISSION_DENIED,pm.checkPermission("android.permission.INTERNET",m.getPackageName()));
         View root=m.findViewById(android.R.id.content);
-        assertNotNull(find(root,"叠牌助手 3.5"));
+        assertNotNull(find(root,"叠牌助手 4.0"));
         assertNotNull(find(root,"智能极速"));
         for(String old:new String[]{"均衡","稳妥","极速","逐张点击","推演连点","多指同点","仅消明牌","仅开启预览浮窗"})
             assertNull(find(root,old));

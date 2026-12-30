@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="cn.local.stackassist34" android:versionCode="8" android:versionName="3.5.0">
+    package="cn.local.stackassist4" android:versionCode="9" android:versionName="4.0.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
     <queries><package android:name="com.tencent.mm"/></queries>
     <application android:theme="@style/Theme.Stack" android:allowBackup="false"

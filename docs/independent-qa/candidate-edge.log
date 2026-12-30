@@ -1,0 +1,4 @@
+one-to-one duplicate rejection=true
+single-move duplicate rejection=true
+core rejects retry after tool mask changed=true (service must intercept first regardless)
+interrupted prefix credit exact for each issued 0..6=true

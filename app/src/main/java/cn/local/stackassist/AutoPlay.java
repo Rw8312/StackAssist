@@ -51,6 +51,9 @@ final class AutoPlay {
     Result verify(Scan before,Planner.Move move,Scan frame,boolean auto,boolean quick) {
         observe(frame);
         if(before==null || move==null || move.tile==null)return Result.STOP;
+        // Tool changes invalidate a verification, even during a level transition.
+        // The service independently resets and observes the new board.
+        if(frame.good() && frame.controls && frame.spentMask!=before.spentMask)return Result.STOP;
         boolean ended=move.clears && move.after.isEmpty() && before.board.size()==1;
         if(frame.good() && (!auto || frame.controls)) {
             if(ended && auto && frame.rack.isEmpty() && frame.board.size()>=3)
@@ -62,7 +65,8 @@ final class AutoPlay {
             }
             // A single slow or ignored tap may be retried only after multiple
             // fresh, identical observations. Never chase moving coordinates.
-            if(auto && copies>=4 && before.samePosition(frame) && !retried) {
+            if(auto && copies>=4 && MultiTap.compatible(before,frame) && before.gold==frame.gold &&
+                    before.samePosition(frame) && !retried) {
                 retried=true; copies=0;samples=0;last=null;return Result.RETRY;
             }
             if(copies>=5 && (!ended || before.samePosition(frame)))return Result.STOP;

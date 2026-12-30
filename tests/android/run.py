@@ -1,6 +1,6 @@
 """Optional offline Robolectric tests. Pass a directory with the test dependency JARs."""
 from pathlib import Path
-import os, shutil, subprocess, tempfile, sys
+import os, shutil, subprocess, tempfile, sys, xml.etree.ElementTree as ET
 here=Path(__file__).resolve().parent
 root=here.parents[1]
 compiler=['javac'] if shutil.which('javac') else ['java','-m','jdk.compiler/com.sun.tools.javac.Main']
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as d:
     properties=t/'com/android/tools/test_config.properties'
     properties.parent.mkdir(parents=True)
     values={'android_merged_manifest':src/'AndroidManifest.xml','android_merged_resources':src/'res',
-            'android_merged_assets':t/'extras','android_custom_package':'cn.local.stackassist34','android_resource_apk':apk}
+            'android_merged_assets':t/'extras','android_custom_package':ET.parse(src/'AndroidManifest.xml').getroot().attrib['package'],'android_resource_apk':apk}
     properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
     cp=os.pathsep.join(map(str,[t,classes,*sorted(jars.glob('*.jar'))]))
     subprocess.run(compiler+['-proc:none','-encoding','UTF-8','-cp',cp,'-d',d,*sorted(here.glob('*.java'))],check=True)
@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory() as d:
         values['android_resource_apk']=other/'build/StackAssist.apk'
         values['android_merged_manifest']=other/'app/src/main/AndroidManifest.xml'
         values['android_merged_resources']=other/'app/src/main/res'
+        values['android_custom_package']=ET.parse(values['android_merged_manifest']).getroot().attrib['package']
         properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
         cp=cp.replace(str(classes),str(other/'build/classes.jar'))
     cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.RecoveryTest','cn.local.stackassist.SingleInputTest']

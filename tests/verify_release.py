@@ -1,37 +1,44 @@
-"""Validate the delivered APK against the public signing identity of version 3.4.
-Usage: python3 tests/verify_release.py StackAssist-3.5.apk [StackAssist-3.4.apk]
-This check is for published files. Personal builds have their own signing identities.
+"""Check the exact release identity, package version, APK schemes, layout and permissions.
+
+Usage: python3 tests/verify_release.py StackAssist-4.0.apk
+       python3 tests/verify_release.py StackAssist-4.0.apk StackAssist-3.5.apk
+For an independent local build add --signer YOUR_CERT_SHA256 (not the release fingerprint).
 """
 from pathlib import Path
-import hashlib, os, re, subprocess, sys
+import argparse, hashlib, os, re, subprocess
 sdk=Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "")
 tools=Path(os.environ.get("STACK_BUILD_TOOLS",sdk/"build-tools/35.0.0"))
-signer="55a490c0936543b19a4287fbb591e027b3438d850ea74a4026e37e776003d36a"
+release_signer="bb5726b078d74e1d8fd08b6853e2aca6146c047c7cdea69ac455b73b52ac23d6"
+legacy_signer="55a490c0936543b19a4287fbb591e027b3438d850ea74a4026e37e776003d36a"
 def checked(*args):
     return subprocess.check_output([str(a) for a in args],encoding="utf-8")
 def require(condition,message):
     if not condition:raise SystemExit(message)
-def verify(path,code,version):
+def verify(path,app_id,code,version,signer):
     apk=Path(path)
     require(apk.is_file(),"APK file missing")
-    # Include API 24-27 in the scheme check to independently check the v2 block.
-    # The app manifest still requires API 30 or newer.
     report=checked("java","-cp",tools/"lib/apksigner.jar","com.android.apksigner.ApkSignerTool",
                    "verify","--verbose","--print-certs","--min-sdk-version","24",apk)
     for scheme in ("v2","v3"):
         require(re.search(r"Verified using "+scheme+r" scheme .*: true",report),"Missing "+scheme)
     certs=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)",report)
-    require(len(certs)==1 and certs[0].lower()==signer,"Unexpected signing certificate")
+    require(len(certs)==1 and certs[0].lower()==signer.lower(),"Unexpected signing certificate")
     suffix=".exe" if os.name=="nt" else ""
     checked(tools/("zipalign"+suffix),"-c","4",apk)
     info=checked(tools/("aapt2"+suffix),"dump","badging",apk)
-    require("package: name='cn.local.stackassist34' versionCode='%d' versionName='%s'"%(code,version) in info,"Unexpected app ID or version")
+    require("package: name='%s' versionCode='%d' versionName='%s'"%(app_id,code,version) in info,"Unexpected app ID or version")
     require("launchable-activity: name='cn.local.stackassist.MainActivity'" in info,"No entry point")
+    require("minSdkVersion:'30'" in info and "targetSdkVersion:'35'" in info,"Unexpected SDK range")
     require("android.permission.INTERNET" not in info and "application-debuggable" not in info,"Check app permissions and build type")
-    print(version,"verified; APK v2 and v3; SHA256",hashlib.sha256(apk.read_bytes()).hexdigest())
+    print(version,"verified; package",app_id,"APK v2 and v3; SHA256",hashlib.sha256(apk.read_bytes()).hexdigest())
 if __name__=="__main__":
-    require(2<=len(sys.argv)<=3,"Pass the 3.5 APK and optionally the original 3.4 APK.")
-    verify(sys.argv[1],8,"3.5.0")
-    if len(sys.argv)==3:
-        verify(sys.argv[2],7,"3.4.0")
-    print("Certificate SHA-256",signer)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk");parser.add_argument("legacy",nargs="?")
+    parser.add_argument("--signer",default=release_signer)
+    args=parser.parse_args()
+    require(re.fullmatch("[0-9a-fA-F]{64}",args.signer),"Expected a SHA-256 fingerprint")
+    verify(args.apk,"cn.local.stackassist4",9,"4.0.0",args.signer)
+    print("Certificate SHA-256",args.signer)
+    if args.legacy:
+        verify(args.legacy,"cn.local.stackassist34",8,"3.5.0",legacy_signer)
+        print("3.5 and 4.0 are different package identities: fresh install, not in-place upgrade.")

@@ -8,6 +8,9 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run(compiler+['-encoding','UTF-8','-d',d]+files+sorted((root/'tests').glob('*.java')),check=True)
     def run(name,*args):
         subprocess.run(['java','-Xmx256m','-cp',d,'cn.local.stackassist.'+name,*args],check=True)
+    if sys.argv[1:2]==["--independent"]:
+        run("IndependentQA",*sys.argv[2:])
+        sys.exit(0)
     if sys.argv[1:2]==["--tools"]:
         run("ToolStates",*sys.argv[2:])
         sys.exit(0)
@@ -20,6 +23,7 @@ with tempfile.TemporaryDirectory() as d:
     if sys.argv[1:2]==['--trace']:
         run('StrategyTrial',str(int(sys.argv[2])))
         sys.exit(0)
+    run('Regression40')
     run('EngineTest')
     run('SpeedTest')
     run('Sequence')

@@ -27,13 +27,15 @@ final class Forecast {
         picked=new int[visible];utility=new double[visible];
         for(int i=0;i<visible;i++) {
             Tile t=s.board.get(i);
-            double v=Planner.value(t)-(t.reserve?RESERVE_PENALTY:0.0);
-            for(Hint h:s.hints) for(int j:h.blockers) if(i==j){
-                int n=held[h.group]+seen[h.group];
-                double urgency=held[h.group]==2?9:n==2?5:held[h.group]>0?3:1.25;
-                v+=urgency*h.confidence/h.blockers.length;
-            }
-            utility[i]=v;
+            utility[i]=Planner.value(t)-(t.reserve?RESERVE_PENALTY:0.0);
+        }
+        // Accumulate each blocker contribution once. For any individual tile,
+        // summation order stays unchanged, so this is an exact optimization.
+        for(Hint h:s.hints){
+            int n=held[h.group]+seen[h.group];
+            double urgency=held[h.group]==2?9:n==2?5:held[h.group]>0?3:1.25;
+            double add=urgency*h.confidence/h.blockers.length;
+            for(int j:h.blockers)utility[j]+=add;
         }
     }
     double value(Tile t){return utility[scan.board.indexOf(t)];}

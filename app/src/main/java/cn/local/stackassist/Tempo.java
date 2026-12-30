@@ -3,13 +3,18 @@ package cn.local.stackassist;
 /** One automatic policy. Learn from confirmed groups, not from delivery callbacks.
  * Timing parameters are local to the run. All values are in milliseconds. */
 final class Tempo {
-    private int gap=360,penalty;
+    private int gap=360,penalty,cleanCaptures;
     private int interval=128,minInterval=80,limited,singles,misses,verified;
     private long began=-1,sum;
     int gap(){return gap;}
     long delay(long request,long elapsed){return Math.max(request,Math.max(0,gap-elapsed));}
-    void tooSoon(){gap=Math.min(1400,Math.max(530,gap+155));slow();}
-    void slow(){penalty=Math.min(285,penalty+55);}
+    void tooSoon(){cleanCaptures=0;gap=Math.min(1400,Math.max(530,gap+155));slow();}
+    // A transient platform throttle need not penalize every later move.
+    // Only sustained successful captures reduce the gap, never below baseline.
+    void captureOk(){
+        if(++cleanCaptures>=6){gap=Math.max(360,gap-35);cleanCaptures=0;}
+    }
+    void slow(){cleanCaptures=0;penalty=Math.min(285,penalty+55);}
     int interval(){return interval;}
     int window(){return singles>0?0:limited>0?3:6;}
     void missed(boolean empty){

@@ -27,7 +27,17 @@ final class MultiTap {
     MultiTap(Scan scan,Tile[] selected,int split,int sets,boolean sequential){
         if(selected.length<2 || selected.length>6 || scan.rack.size()+selected.length>6)
             throw new IllegalArgumentException("unsafe capacity");
-        start=scan;targets=selected;this.split=split;this.sets=sets;this.sequential=sequential;
+        if(split<1 || split>selected.length || sets<0)throw new IllegalArgumentException("invalid route");
+        for(int i=0;i<selected.length;i++){
+            Tile a=selected[i];
+            if(a==null || !scan.board.contains(a))throw new IllegalArgumentException("invalid target");
+            for(int j=0;j<i;j++){
+                Tile b=selected[j];
+                if(a==b || Math.abs(a.x-b.x)<=5 && Math.abs(a.y-b.y)<=5)
+                    throw new IllegalArgumentException("duplicate target");
+            }
+        }
+        start=scan;targets=selected.clone();this.split=split;this.sets=sets;this.sequential=sequential;
         issued=selected.length;
         trays.add(new ArrayList<>(scan.rack));
         for(int mask=1;mask<(1<<selected.length);mask++){
@@ -114,7 +124,9 @@ final class MultiTap {
         return false;
     }
     private boolean localChanges(Scan frame) {
-        for(Tile a:start.board)if(!selected(a) && !still(a,frame,false))return false;
+        ArrayList<Tile> unchanged=new ArrayList<>();
+        for(Tile a:start.board)if(!selected(a))unchanged.add(a);
+        if(!Scan.preserves(unchanged,frame.board,5))return false;
         for(Tile a:frame.board) {
             if(still(a,start,false))continue;
             boolean near=false;

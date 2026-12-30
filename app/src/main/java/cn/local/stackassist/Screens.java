@@ -41,7 +41,26 @@ final class Screens {
     // Confined to a single worker and a single session. No persisted frames.
     private final Vision.Frames frames=new Vision.Frames();
     private int[] storage;
+    private Bitmap surface;
+    private final Paint scalePaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private int lastInset=-1;
+    void clear(){
+        frames.clear();
+        if(storage!=null){java.util.Arrays.fill(storage,0);storage=null;}
+        if(surface!=null){surface.eraseColor(0);surface.recycle();surface=null;}
+        lastInset=-1;
+    }
+    private Bitmap workingSurface(Bitmap source,int left){
+        int h=Math.round(source.getHeight()*Vision.W/(float)(source.getWidth()-2*left));
+        if(h<850 || h>1660)throw new IllegalArgumentException("需要完整竖屏画面");
+        if(surface==null || surface.getHeight()!=h){
+            if(surface!=null){surface.eraseColor(0);surface.recycle();surface=null;}
+            surface=Bitmap.createBitmap(Vision.W,h,Bitmap.Config.ARGB_8888);
+        }
+        new Canvas(surface).drawBitmap(source,new Rect(left,0,source.getWidth()-left,source.getHeight()),
+                new Rect(0,0,Vision.W,h),scalePaint);
+        return surface;
+    }
     Vision.Scan consume(AccessibilityService.ScreenshotResult res, int w,int h) {
         Bitmap hw=null, cpu=null, normalized=null;
         try(HardwareBuffer buffer=res.getHardwareBuffer()) {
@@ -50,8 +69,9 @@ final class Screens {
             hw=Bitmap.wrapHardwareBuffer(buffer,res.getColorSpace());
             if(hw==null) return new Vision.Scan().fail("无法读取画面");
             cpu=hw.copy(Bitmap.Config.ARGB_8888,false);
+            if(cpu==null)return new Vision.Scan().fail("屏幕读取不可用");
             int left=inset(cpu);
-            normalized=normalize(cpu,left);
+            normalized=workingSurface(cpu,left);
             if(lastInset!=left){frames.clear();lastInset=left;}
             int size=normalized.getHeight()*Vision.W;
             if(storage==null || storage.length!=size)storage=new int[size];
@@ -62,7 +82,7 @@ final class Screens {
             scan.inset=left;
             return scan;
         } finally {
-            if(normalized!=null) normalized.recycle();
+            if(normalized!=null) normalized.eraseColor(0);
             if(cpu!=null) cpu.recycle();
             if(hw!=null) hw.recycle();
         }

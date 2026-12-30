@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class AssistService extends AccessibilityService {
     static final String WECHAT="com.tencent.mm";
@@ -29,9 +30,10 @@ public final class AssistService extends AccessibilityService {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private FloatPanel panel;
     private boolean registered;
-    private volatile int epoch;
+    private volatile int epoch, captureSequence;
     private int locked=-1, excluded=-1, width, height, steps;
-    private long lastCapture, deadline;
+    private long lastCapture, deadline, verifyUntil;
+    private int gestureFailures;
     private final AutoPlay loop=new AutoPlay();
     private int miniId=-1;
     private int toolMask=-1;
@@ -71,7 +73,7 @@ public final class AssistService extends AccessibilityService {
         if(event.getEventType()==AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // Non-focusable volume panels may be visible only in the window list.
             int mask=AccessibilityEvent.WINDOWS_CHANGE_ADDED | AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
-                    | AccessibilityEvent.WINDOWS_CHANGE_ACTIVE;
+                    | AccessibilityEvent.WINDOWS_CHANGE_ACTIVE | AccessibilityEvent.WINDOWS_CHANGE_BOUNDS;
             if(locked>=0 && (event.getWindowChanges()&mask)!=0)ready();
             return;
         }
@@ -163,9 +165,15 @@ public final class AssistService extends AccessibilityService {
     }
     // Do not reuse callbacks, observations, coordinates or row caches across a gap.
     private void discardFrame() {
-        ++epoch;++inFlight;main.removeCallbacksAndMessages(null);
+        ++epoch;++inFlight;++captureSequence;main.removeCallbacksAndMessages(null);
+        Screens discarded=reader;
         batch=null;pending=null;before=null;recent=null;reader=null;forecast="";
-        toolMask=-1;rechecks=0;loop.reset();
+        toolMask=-1;rechecks=0;verifyUntil=0;loop.reset();
+        // Frames and scratch pixels belong to the worker. Queue their cleanup
+        // after any already-running capture instead of racing it on the UI thread.
+        if(discarded!=null && !worker.isShutdown()){
+            try{worker.execute(discarded::clear);}catch(RejectedExecutionException ignored){}
+        }
     }
     private void startWatch(int id,boolean explicit) {
         discardFrame();
@@ -188,7 +196,7 @@ public final class AssistService extends AccessibilityService {
     }
     private void clear(){
         discardFrame();
-        locked=-1;auto=false;phase=Phase.IDLE;steps=0;singleAfterReset=false;resumeUntil=0;
+        locked=-1;auto=false;phase=Phase.IDLE;steps=0;gestureFailures=0;singleAfterReset=false;resumeUntil=0;
     }
     void stop(String message) {
         clear();
@@ -300,48 +308,68 @@ public final class AssistService extends AccessibilityService {
     }
 
     private void schedule(long ms,int retries) {
-        int ticket=epoch;
+        int ticket=epoch,sequence=++captureSequence;
         Phase wanted=phase;
         long delay=tempo.delay(ms,SystemClock.uptimeMillis()-lastCapture);
         main.postDelayed(()->{
-            if(epoch==ticket && wanted==phase && phase!=Phase.SERIES && phase!=Phase.TAP)
-                capture(ticket,retries);
+            if(epoch==ticket && captureSequence==sequence && wanted==phase &&
+                    (phase==Phase.WATCH || phase==Phase.VERIFY))
+                capture(ticket,sequence,retries);
         },delay);
     }
-    private void capture(int ticket,int retries) {
+    private boolean currentCapture(int ticket,int sequence){
+        return ticket==epoch && sequence==captureSequence;
+    }
+    private void capture(int ticket,int sequence,int retries) {
         if(!ready())return;
         lastCapture=SystemClock.uptimeMillis();
         long start=lastCapture;
         final int sw=width, sh=height;
         if(reader==null)reader=new Screens();
         final Screens source=reader;
-        Runnable timeout=()->{if(ticket==epoch)stop("读取超时，请重试");};
+        Runnable timeout=()->{if(currentCapture(ticket,sequence))stop("读取超时，请重试");};
         main.postDelayed(timeout,8000);
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback() {
                 @Override public void onSuccess(ScreenshotResult result) {
-                    if(ticket!=epoch || worker.isShutdown()){
+                    if(!currentCapture(ticket,sequence) || worker.isShutdown()){
                         result.getHardwareBuffer().close();return;
                     }
-                    worker.execute(()->{
-                        Vision.Scan s;
-                        try { s=source.consume(result,sw,sh); }
-                        catch(RuntimeException|OutOfMemoryError e){s=new Vision.Scan().fail("无法读取屏幕");}
-                        final Vision.Scan local=s;
-                        main.post(()->{
-                            main.removeCallbacks(timeout);
-                            if(ticket!=epoch) return;
-                            if(SystemClock.uptimeMillis()-start>1400) {
-                                if(auto && retries<2){schedule(700,retries+1);return;}
-                                stop("画面读取过慢");return;
+                    try{
+                        worker.execute(()->{
+                            // A cover, stop, or new capture may have invalidated
+                            // a queued callback before it reached this worker.
+                            if(!currentCapture(ticket,sequence)){
+                                result.getHardwareBuffer().close();return;
                             }
-                            handle(local,retries);
+                            Vision.Scan s; DeepPlan plan=null;
+                            try {
+                                s=source.consume(result,sw,sh);
+                                // Recognition and lookahead are CPU-heavy. Keep
+                                // both off the Android event/gesture thread.
+                                if(s.good() && s.controls && currentCapture(ticket,sequence))plan=DeepPlan.solve(s);
+                            } catch(RuntimeException|OutOfMemoryError e){s=new Vision.Scan().fail("无法读取屏幕");}
+                            final Vision.Scan local=s;
+                            final DeepPlan prepared=plan;
+                            main.post(()->{
+                                main.removeCallbacks(timeout);
+                                if(!currentCapture(ticket,sequence))return;
+                                if(SystemClock.uptimeMillis()-start>1400) {
+                                    if(auto && retries<2){schedule(700,retries+1);return;}
+                                    stop("画面读取过慢");return;
+                                }
+                                tempo.captureOk();
+                                handlePrepared(local,retries,prepared);
+                            });
                         });
-                    });
+                    }catch(RejectedExecutionException e){
+                        result.getHardwareBuffer().close();main.removeCallbacks(timeout);
+                        if(currentCapture(ticket,sequence))stop("读取服务已关闭");
+                    }
                 }
                 @Override public void onFailure(int code) {
                     main.removeCallbacks(timeout);
-                    if(ticket!=epoch || !ready())return;
+                    if(!currentCapture(ticket,sequence) || !ready())return;
                     if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && retries<3) {
                         tempo.tooSoon();schedule(tempo.gap(),retries+1);
                     } else if(code==ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR && retries<3) {
@@ -374,8 +402,12 @@ public final class AssistService extends AccessibilityService {
         schedule((changed&Vision.Scan.SHUFFLE)!=0?820:390,0);
         return true;
     }
-    private void handle(Vision.Scan s,int retries) {
+    private void handle(Vision.Scan s,int retries){handlePrepared(s,retries,null);}
+    private void handlePrepared(Vision.Scan s,int retries,DeepPlan prepared) {
         if((phase!=Phase.WATCH && phase!=Phase.VERIFY) || !ready())return;
+        if(phase==Phase.VERIFY && verifyUntil!=0 && SystemClock.uptimeMillis()>=verifyUntil){
+            stop("结果核对超时，已停止");return;
+        }
         if(singleAfterReset && SystemClock.uptimeMillis()>=resumeUntil){stop("重新确认超时");return;}
         if(toolTransition(s))return;
         Vision.Scan prior=recent;
@@ -405,12 +437,14 @@ public final class AssistService extends AccessibilityService {
             if(status==MultiTap.Result.STOP) {stop("牌面与推演不符，已停");return;}
             int done=batch.confirmed();
             steps+=done;
+            if(done>0)gestureFailures=0;
             tempo.verified(SystemClock.uptimeMillis(),status==MultiTap.Result.NEW_LEVEL,done);
             boolean success=status==MultiTap.Result.COMPLETE || status==MultiTap.Result.NEW_LEVEL;
             if(status!=MultiTap.Result.NEW_LEVEL)tempo.groupResult(success,batch.clean(),done==0);
             if(!success)panel.progress("确认 "+done+" 张 · 调整节奏");
             before=null;pending=null;batch=null;
         } else if(phase==Phase.VERIFY) {
+            if(pending==null || before==null){stop("核对状态丢失，已停止");return;}
             boolean end=pending.clears && pending.after.isEmpty() && before.board.size()==1;
             boolean quick=auto && !singleAfterReset;
             AutoPlay.Result status=loop.verify(before,pending,s,auto,quick);
@@ -430,20 +464,20 @@ public final class AssistService extends AccessibilityService {
                 return;
             }
             if(status==AutoPlay.Result.RETRY) {
-                Planner.Move fresh=DeepPlan.solve(s).first;
+                Planner.Move fresh=(prepared==null?DeepPlan.solve(s):prepared).first;
                 if(!Execution.credible(s,fresh.tile) || fresh.tile.distance(pending.tile)>16 ||
                         Math.abs(fresh.tile.x-pending.tile.x)>5 ||
                         Math.abs(fresh.tile.y-pending.tile.y)>5) {stop("未确认原位亮牌");return;}
                 panel.progress("核对后重试一次");
                 tempo.missed(true);tap(s,fresh);return;
             }
-            steps++;
+            steps++;gestureFailures=0;
             singleAfterReset=false;resumeUntil=0;
             tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL,1);
             before=null;pending=null;
         } else {return;}
         if(!s.controls || !s.good() || !auto){stop("未确认对局");return;}
-        DeepPlan plan=DeepPlan.solve(s);
+        DeepPlan plan=prepared==null?DeepPlan.solve(s):prepared;
         Planner.Move move=plan.first;
         forecast=plan.label();
         if(move.tile==null){
@@ -504,6 +538,7 @@ public final class AssistService extends AccessibilityService {
             panel.progress("连点中断 · 等待画面稳定");
         }
         phase=Phase.VERIFY;
+        verifyUntil=SystemClock.uptimeMillis()+(plan.lastSet?28000:18000);
         schedule(cut?500:tempo.settleSequence(),0);
     }
     private boolean current(MultiTap plan,int ticket){
@@ -553,13 +588,19 @@ public final class AssistService extends AccessibilityService {
         }
     }
 
+    private void recoverGesture(String message){
+        if(++gestureFailures>2){stop(message);return;}
+        // A gesture may have reached the system even if the callback failed.
+        // Never replay this coordinate blindly: require a fresh stable board.
+        tempo.missed(true);pauseForCover();
+    }
     private void tap(Vision.Scan scan,Planner.Move move) {
         if(!Execution.credible(scan,move.tile)){stop("位置不安全");return;}
         if(!ready() || !allowed(scan,move.tile))return;
         final int ticket=epoch;
         phase=Phase.TAP;pending=move;before=scan;batch=null;
         tempo.start(SystemClock.uptimeMillis());
-        Runnable timeout=()->{if(epoch==ticket && phase==Phase.TAP)stop("点击超时");};
+        Runnable timeout=()->{if(epoch==ticket && phase==Phase.TAP)recoverGesture("重复点击超时");};
         main.postDelayed(timeout,3500);
         try{
             GestureDescription one=Touches.build(scan,new Vision.Tile[]{move.tile},width,tempo.press(loop.retried));
@@ -568,15 +609,17 @@ public final class AssistService extends AccessibilityService {
                     main.removeCallbacks(timeout);
                     if(epoch!=ticket || phase!=Phase.TAP)return;
                     phase=Phase.VERIFY;
+                    verifyUntil=SystemClock.uptimeMillis()+
+                            (move.clears && move.after.isEmpty() && scan.board.size()==1?28000:18000);
                     panel.progress(forecast+"\n"+tempo.label()+" · "+move.reason);
                     schedule(tempo.after(move.clears),0);
                 }
                 @Override public void onCancelled(GestureDescription g){
                     main.removeCallbacks(timeout);
-                    if(epoch==ticket && phase==Phase.TAP)interruption();
+                    if(epoch==ticket && phase==Phase.TAP)recoverGesture("重复点击中断");
                 }
             },main);
-            if(!ok)stop("系统未执行点击");
-        }catch(RuntimeException e){stop("点击不可用");}
+            if(!ok && epoch==ticket && phase==Phase.TAP)recoverGesture("系统反复拒绝点击");
+        }catch(RuntimeException e){if(epoch==ticket && phase==Phase.TAP)recoverGesture("点击持续不可用");}
     }
 }

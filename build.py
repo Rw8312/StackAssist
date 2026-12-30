@@ -64,5 +64,5 @@ if not key.exists():
 sdk_jar('apksigner','sign','--ks',key,'--ks-pass','env:STACK_PASS',
         '--v2-signing-enabled','true','--v3-signing-enabled','true','--v4-signing-enabled','false',
         '--out',out,work/'aligned.apk')
-sdk_jar('apksigner','verify','--verbose','--print-certs',out)
+sdk_jar('apksigner','verify','--verbose','--print-certs','--min-sdk-version','24',out)
 print(out)

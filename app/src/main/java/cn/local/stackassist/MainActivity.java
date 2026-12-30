@@ -1,6 +1,6 @@
 package cn.local.stackassist;
 
-import cn.local.stackassist34.R;
+import cn.local.stackassist4.R;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -25,6 +25,8 @@ public final class MainActivity extends Activity {
     private static final int PICK=41;
     private Ui ui;
     private TextView status, launch, trial;
+    private boolean resumed;
+    private Boolean lastConnection;
     private final Runnable sync=this::refresh;
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -43,7 +45,7 @@ public final class MainActivity extends Activity {
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
-        ui.add(brand,ui.text("叠牌助手 3.5",20,INK,true),0);
+        ui.add(brand,ui.text("叠牌助手 4.0",20,INK,true),0);
         ui.add(brand,ui.text("微信小游戏  ·  羊了个羊",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
@@ -80,26 +82,30 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
-        refresh(); status.postDelayed(sync,800);
+        resumed=true;lastConnection=null;refresh();
     }
     @Override protected void onPause() {
-        status.removeCallbacks(sync); super.onPause();
+        resumed=false;status.removeCallbacks(sync);super.onPause();
     }
     private void refresh() {
         boolean connected=AssistService.active!=null;
-        status.setText(connected?"已连接":"未开启");status.setTextColor(connected?GREEN:0xff805020);
-        status.setBackground(ui.bg(connected?MINT:0xffffe9c9,24));
-        launch.setText(connected?"开启自动并打开微信":"开启无障碍服务");
+        if(lastConnection==null || lastConnection!=connected){
+            lastConnection=connected;
+            status.setText(connected?"已连接":"未开启");status.setTextColor(connected?GREEN:0xff805020);
+            status.setBackground(ui.bg(connected?MINT:0xffffe9c9,24));
+            launch.setText(connected?"开启自动并打开微信":"开启无障碍服务");
+        }
+        if(resumed){status.removeCallbacks(sync);status.postDelayed(sync,800);}
     }
     private void openSettings() {
         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 3.5"); }
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 4.0"); }
     }
     private void startAssistant() {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 3.5 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 3.5」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 4.0 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 4.0」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }
@@ -130,7 +136,8 @@ public final class MainActivity extends Activity {
                     decoder.setTargetSize(Vision.W,Math.round(height*(float)Vision.W/width));
                     decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                 });
-                Bitmap image=Screens.normalize(source); source.recycle();
+                Bitmap image;
+                try{image=Screens.normalize(source);}finally{source.recycle();}
                 Vision.Scan scan=Screens.read(image);
                 DeepPlan plan=DeepPlan.solve(scan);
                 if(scan.good()){
@@ -151,7 +158,7 @@ public final class MainActivity extends Activity {
                             plan.first.reason+(plan.first.tile==null?"":"。橙圈为建议首点。"):
                             "橙色数字为当前明牌顺序。预计组合需翻开后再确认。"))
                         .setView(v).setPositiveButton("完成",null).create();
-                    dialog.setOnDismissListener(d->v.setImageDrawable(null));
+                    dialog.setOnDismissListener(d->{v.setImageDrawable(null);image.recycle();});
                     dialog.show();
                 });
             } catch(Exception|OutOfMemoryError e) {

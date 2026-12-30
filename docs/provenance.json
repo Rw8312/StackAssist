@@ -1,0 +1,162 @@
+[
+  {
+    "version": "1.0",
+    "source_sha256": "29ce41acc75c7ec0c542db66bf24adc72eae80e4ec744a5b495779da2b8cfa75",
+    "apk_sha256": "2536491a7e032eb2019dacc2efe3ee7c9e5f04092f81821696f1bd482d29a566",
+    "certificate_sha256": "f7b1d4cb2a3a4570abdf1df744924089bb64110831fcf558f63d9e9d0720193e",
+    "package": "cn.local.stackassist",
+    "version_code": 1,
+    "version_name": "1.0.0",
+    "files": 18,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "初版：本机截图识别、七格槽、单步/连续点击、窗口安全检查。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "2.0",
+    "source_sha256": "e5b677805b22ad2f09955074e14892e87889f306f699705ec1bcbb2d2a5f6a43",
+    "apk_sha256": "841054101492b5736bc27fb1937a16201555bac0f2d76c36a772628d94045b01",
+    "certificate_sha256": "ba28f2f9d8aece611fdaa21baa497da2e383b1b61ba85ad2ba9c97c41a844d2d",
+    "package": "cn.local.stackassist2",
+    "version_code": 2,
+    "version_name": "2.0.0",
+    "files": 23,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "自动模式、暗牌/下层预测、逐张点击与复核。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.0",
+    "source_sha256": "694e368e66cf3333ce23c9e8f6fefded153b92be6ab3631e7f871594f3a45c7d",
+    "apk_sha256": "84c636348152c7f02025805e3d4e5af9672598f6cd49a7d9b1975ab0980c638f",
+    "certificate_sha256": "df62108272d4f4da6383c480631641c63cec09b5e19e4c4d4ea0df87ba626660",
+    "package": "cn.local.stackassist3",
+    "version_code": 3,
+    "version_name": "3.0.0",
+    "files": 33,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "三档节奏、提速以及模拟历史测试工具。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.1",
+    "source_sha256": "2cca2b2c748341b4632b39f3a1e0c58a572d0f6c4ea992afc05a8865557d8d5b",
+    "apk_sha256": "b510029df0976e4c28cb8abff354d366c43ba967948c1d2fd991e5e9eb3b12f8",
+    "certificate_sha256": "df62108272d4f4da6383c480631641c63cec09b5e19e4c4d4ea0df87ba626660",
+    "package": "cn.local.stackassist3",
+    "version_code": 4,
+    "version_name": "3.1.0",
+    "files": 43,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "双/三指同点、色彩校准、兼容单指回退。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.2",
+    "source_sha256": "25a27dbcc6153293947d0eb5f7fa44b698004218e9b590e8a1d25e3282b90041",
+    "apk_sha256": "54221c998a456ffd2a40ed20fdcb3a2e9754473fb92e460b7c09b6b47b03a144",
+    "certificate_sha256": "df62108272d4f4da6383c480631641c63cec09b5e19e4c4d4ea0df87ba626660",
+    "package": "cn.local.stackassist3",
+    "version_code": 5,
+    "version_name": "3.2.0",
+    "files": 46,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "两组推演、六张上限的顺序连点、单指及多指选项。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.3",
+    "source_sha256": "c75656223c9e524280556818ef8ff1cc7e82cd34404cc2f5d5375d332b537722",
+    "apk_sha256": "02608a0c3f75efef58f0bcf6fa2b797493cb180ee3e25ec690b39b016d812dd7",
+    "certificate_sha256": "df62108272d4f4da6383c480631641c63cec09b5e19e4c4d4ea0df87ba626660",
+    "package": "cn.local.stackassist3",
+    "version_code": 6,
+    "version_name": "3.3.0",
+    "files": 51,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "唯一自动模式，最多十二组深度推演、六张连点和配对回归。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.4",
+    "source_sha256": "575182111526e3c20498939bc2dc42d514cada94af93120d3849f0305c87e5c3",
+    "apk_sha256": "2ad8c1c0cca5b412f0196fdf536c57d184d2b80e59c8484eeb49aaa8b4e447a6",
+    "certificate_sha256": "55a490c0936543b19a4287fbb591e027b3438d850ea74a4026e37e776003d36a",
+    "package": "cn.local.stackassist34",
+    "version_code": 7,
+    "version_name": "3.4.0",
+    "files": 53,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "系统浮层暂停恢复、已使用道具识别、独立包名签名。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  },
+  {
+    "version": "3.5",
+    "source_sha256": "19a3a7723c585632a1e7090b04d12444a408e0c7579a1c2f7a8cb97f4609f4e1",
+    "apk_sha256": "8e50092c0172644d75bf06d61a2860b73d4c8e92837c28f9735a16ab952c4873",
+    "certificate_sha256": "55a490c0936543b19a4287fbb591e027b3438d850ea74a4026e37e776003d36a",
+    "package": "cn.local.stackassist34",
+    "version_code": 8,
+    "version_name": "3.5.0",
+    "files": 55,
+    "verified_schemes": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "network_permission": false,
+    "redactions": [],
+    "feature": "三种道具八种组合、自动废弃旧推演、签名自查。",
+    "official_apksigner_min23": "PASS v1/v2/v3",
+    "official_zipalign": "PASS"
+  }
+]
