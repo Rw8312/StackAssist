@@ -262,6 +262,9 @@ public class RecoveryTest {
         assertEquals(515,((Planner.Move)h.field("pending")).tile.y);
     }
     @Test public void unconfirmedToolbarNeverDispatchesAndLevelCanReset()throws Exception{
+        // Test toolbar changes in an identified game, not the deliberately
+        // four-attempt unknown-root proof. The other tests exercise that bound.
+        h.shadow.setWindows(Collections.singletonList(game(8,true)));h.service.direct();
         toolFrame(7,340,true);
         Vision.Scan unknown=new Vision.Scan();unknown.controls=false;
         h.handle.invoke(h.service,unknown,0);

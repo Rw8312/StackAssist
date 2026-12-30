@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as d:
         values['android_custom_package']=ET.parse(values['android_merged_manifest']).getroot().attrib['package']
         properties.write_text(''.join(k+'='+str(v).replace(os.sep,'/')+'\n' for k,v in values.items()),encoding='utf8')
         cp=cp.replace(str(classes),str(other/'build/classes.jar'))
-    cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.RecoveryTest','cn.local.stackassist.SingleInputTest']
+    cases=['cn.local.stackassist.StartTest','cn.local.stackassist.ServiceTest','cn.local.stackassist.RecoveryTest','cn.local.stackassist.WindowHandoffTest','cn.local.stackassist.SingleInputTest']
     subprocess.run(['java','-Xmx1024m' ,'-Drobolectric.usePreinstrumentedJars=false','-Drobolectric.offline=true',
         '-Drobolectric.dependency.dir='+str(jars),'-cp',cp,'org.junit.runner.JUnitCore',
         *(cases if len(sys.argv)==2 else cases[-1:])],check=True)

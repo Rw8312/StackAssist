@@ -45,8 +45,8 @@ public final class MainActivity extends Activity {
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_stack);
         head.addView(logo,ui.dp(46),ui.dp(46));
         LinearLayout brand=ui.row(true);
-        ui.add(brand,ui.text("叠牌助手 4.0",20,INK,true),0);
-        ui.add(brand,ui.text("微信小游戏  ·  羊了个羊",12,MUTED,false),3);
+        ui.add(brand,ui.text("叠牌助手 4.1",20,INK,true),0);
+        ui.add(brand,ui.text("微信 / 抖音小游戏 · 羊了个羊",12,MUTED,false),3);
         ui.flex(head,brand,12);
         status=ui.text("",12,GREEN,true);status.setGravity(Gravity.CENTER);
         status.setPadding(ui.dp(9),ui.dp(6),ui.dp(9),ui.dp(6));
@@ -55,8 +55,11 @@ public final class MainActivity extends Activity {
         LinearLayout hero=panel(DARK);
         ui.add(hero,ui.text("智能极速",24,WHITE,true),0);
         ui.add(hero,ui.text("最多推演 12 组。稳定时连续出牌，遇到遮挡、漏点或卡槽紧张时自动调整。",14,0xffd6ece6,false),8);
-        launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant());
+        launch=ui.button("开启无障碍服务",0xffc6f2cd,DARK,16,50,v->startAssistant(null,true));
         ui.add(hero,launch,18);
+        ui.add(hero,ui.button("开启自动并打开微信",MINT,DARK,14,42,v->startAssistant(AssistService.WECHAT,false)),8);
+        ui.add(hero,ui.button("开启自动并打开抖音",MINT,DARK,14,42,v->startAssistant(AssistService.DOUYIN,false)),7);
+        ui.add(hero,ui.text("已在对局？先用上方「返回已有对局并自动」，不会另开平台首页。",12,0xffd6ece6,false),8);
         ui.add(page,hero,18);
         LinearLayout info=panel(WHITE);
         ui.add(info,ui.text("中断后自动继续",17,INK,true),0);
@@ -71,7 +74,7 @@ public final class MainActivity extends Activity {
         ui.add(trialBox,ui.text("选择完整竖屏截图，查看道具状态、明牌顺序和预计组数。无需开启无障碍。",13,MUTED,false),8);
         ui.add(page,trialBox,14);
         ui.add(page,ui.text("使用提示",15,INK,true),21);
-        ui.add(page,ui.text("请先关闭旧版「叠牌助手 3」的无障碍服务。进入微信竖屏对局后自动开始。如果仍在等待，点浮窗「自动」。点「停止」暂停，点 × 退出。",13,MUTED,false),8);
+        ui.add(page,ui.text("请先关闭其他旧版的无障碍服务。先开游戏时用「返回已有对局并自动」。微信和抖音均需完整竖屏牌面与道具栏验证。若窗口身份不明确，请回到已打开对局，点浮窗「自动」。点「停止」或 × 退出。",13,MUTED,false),8);
         ui.add(page,ui.text("识别时读取前台窗口和屏幕，可代你点击。仅在本机处理，无联网权限，不保存截图。自动操作可能违反游戏规则，请自行确认。",13,MUTED,false),9);
         ui.add(page,ui.button("管理无障碍服务",0xffe6ece7,GREEN,14,44,v->openSettings()),14);
         setContentView(scroll);
@@ -93,28 +96,34 @@ public final class MainActivity extends Activity {
             lastConnection=connected;
             status.setText(connected?"已连接":"未开启");status.setTextColor(connected?GREEN:0xff805020);
             status.setBackground(ui.bg(connected?MINT:0xffffe9c9,24));
-            launch.setText(connected?"开启自动并打开微信":"开启无障碍服务");
+            launch.setText(connected?"返回已有对局并自动":"开启无障碍服务");
         }
         if(resumed){status.removeCallbacks(sync);status.postDelayed(sync,800);}
     }
     private void openSettings() {
         try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 4.0"); }
+        catch(RuntimeException ignored){ say("请在系统设置的无障碍服务中查找叠牌助手 4.1"); }
     }
-    private void startAssistant() {
+    private void startAssistant(String host,boolean existing) {
         AssistService service=AssistService.active;
         if(service==null) {
             new AlertDialog.Builder(this).setTitle("允许读取画面和模拟点击")
-                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 4.0 用前台窗口信息核对微信，点「开启自动并打开微信」后等待小游戏窗口并自动分析和点击亮牌。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 4.0」并开启。用完可随时关闭服务。")
+                .setMessage("无障碍服务具有读取屏幕和操作手机的能力。叠牌助手 4.1 仅在微信或抖音平台窗口核对完整游戏牌面后才尝试点击。若选择「返回已有对局并自动」，将返回上一任务；系统不提供小游戏窗口名时，会短暂核对游戏画面，不识别聊天内容。推演连点一次最多连续点六张，期间不重新截图。通知或音量条消失后，同一对局会重新识别并继续。选择本机截图只显示推演，不会点击。请勿在聊天、付款或其他敏感页面使用。\n\n如信任本应用，请在系统设置中找到「叠牌助手 4.1」并开启。用完可随时关闭服务。")
                 .setPositiveButton("前往设置",(d,w)->openSettings()).setNegativeButton("取消",null).show();
             return;
         }
-        if(!service.showPanel(true)) {say("浮窗创建失败，请检查无障碍服务");return;}
+        if(!service.showPanel(true,host,existing)) {say("浮窗创建失败，请检查无障碍服务");return;}
+        if(existing){
+            // Do not relaunch the host's home activity when a mini-game is
+            // already open. Android returns to the preceding task when possible.
+            try{if(!moveTaskToBack(true))finish();}catch(RuntimeException ignored){finish();}
+            return;
+        }
         try {
-            Intent wechat=getPackageManager().getLaunchIntentForPackage(AssistService.WECHAT);
-            if(wechat!=null){startActivity(wechat);return;}
+            Intent platform=getPackageManager().getLaunchIntentForPackage(host);
+            if(platform!=null){startActivity(platform);return;}
         } catch(RuntimeException ignored) { }
-        say("请打开微信并进入游戏");
+        say("请打开对应平台并进入游戏");
     }
     private void pick() {
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);

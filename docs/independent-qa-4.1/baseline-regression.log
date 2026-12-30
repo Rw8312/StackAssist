@@ -1,0 +1,27 @@
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+JUnit version 4.13.2
+..E......E.E.
+Time: 15.553
+There were 3 failures:
+1) ownOverlayCoarselyReportedAsFullScreenDoesNotBlockNextTap(cn.local.stackassist.WindowHandoffTest)
+java.lang.AssertionError: nonintersecting own panel must not be treated as foreign full-screen cover expected:<2> but was:<1>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:647)
+	at cn.local.stackassist.WindowHandoffTest.ownOverlayCoarselyReportedAsFullScreenDoesNotBlockNextTap(WindowHandoffTest.java:57)
+2) PreviouslyIdentifiedGameSurvivesHelperHandoffWithGenericRoot(cn.local.stackassist.WindowHandoffTest)
+org.junit.ComparisonFailure: expected:<[WATCH]> but was:<[ARMED]>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at cn.local.stackassist.WindowHandoffTest.phase(WindowHandoffTest.java:31)
+	at cn.local.stackassist.WindowHandoffTest.PreviouslyIdentifiedGameSurvivesHelperHandoffWithGenericRoot(WindowHandoffTest.java:115)
+3) GenericUnrelatedEventsDoNotCreatePermanentPause(cn.local.stackassist.WindowHandoffTest)
+java.lang.AssertionError: A stale generic event must not keep extending a no-cover pause forever
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at cn.local.stackassist.WindowHandoffTest.GenericUnrelatedEventsDoNotCreatePermanentPause(WindowHandoffTest.java:72)
+
+FAILURES!!!
+Tests run: 10,  Failures: 3
+

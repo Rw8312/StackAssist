@@ -1,1 +1,1 @@
-0d75b5efaae05a1c6b4cf775cc8ea34b803c1eccbba3f14950e671a22b46ef50  StackAssist-4.0.apk
+2e26f9e66901ea2cec5fffeef6bb750d6a2fccd9e40ef12286e0d1115e124ecb  StackAssist-4.1.apk

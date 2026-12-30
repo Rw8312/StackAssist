@@ -1,0 +1,10 @@
+Verifying alignment of StackAssist.apk (4)...
+      49 AndroidManifest.xml (OK - compressed)
+    1159 res/drawable/ic_stack.xml (OK - compressed)
+    1850 res/xml/assist.xml (OK - compressed)
+    2280 resources.arsc (OK)
+    3852 classes.dex (OK)
+  109715 META-INF/STACK.SF (OK - compressed)
+  110164 META-INF/STACK.RSA (OK - compressed)
+  111670 META-INF/MANIFEST.MF (OK - compressed)
+Verification succesful

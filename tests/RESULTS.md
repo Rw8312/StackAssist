@@ -1,96 +1,60 @@
-# 4.0 release validation
+# 4.1 release validation / 4.1 验证记录
 
-## Build and release identity
+## Identity / 安装包身份
 
-- OpenJDK 21; Google Android SDK Platform 35 (revision 2) and Build Tools 35.0.0.
-  Both downloaded archives matched the SHA-1 values in Google's official SDK repository XML.
-- `python3 build.py` completed Java 11 compilation, resource linking, D8, alignment and APK signing.
-- Actual APK: 111,124 bytes. SHA-256:
-  `0d75b5efaae05a1c6b4cf775cc8ea34b803c1eccbba3f14950e671a22b46ef50`.
-- Verified using Android Build Tools: package `cn.local.stackassist4`, versionCode 9,
-  versionName 4.0.0, minSdk 30, targetSdk 35, launcher, no INTERNET permission,
-  no debuggable flag, zipalign, v2/v3 signatures. Public certificate SHA-256:
+- Built with Android SDK Platform 35 / Build Tools 35.0.0, Java compilation,
+  D8, alignment and original 4.0 signing identity.
+- APK: 119,316 bytes; package `cn.local.stackassist4`; versionName 4.1.0;
+  versionCode 10; minimum Android 11 (SDK 30), target SDK 35.
+- SHA-256: `2e26f9e66901ea2cec5fffeef6bb750d6a2fccd9e40ef12286e0d1115e124ecb`.
+- Signing certificate SHA-256:
   `bb5726b078d74e1d8fd08b6853e2aca6146c047c7cdea69ac455b73b52ac23d6`.
-- This is a newly signed package, not an in-place upgrade from previous versions.
+- `tests/verify_release.py` verified 4.0 and 4.1 signatures, package, version
+  ordering and certificate equality. Android's prerequisites for in-place update
+  are met. A physical-device update has not been performed.
 
-## JVM regression suite
+## Failure investigation / 问题复盘
 
-`python3 tests/run.py` exited 0:
-- 25 new assertions: one-to-one board and move checks, interrupted route validation,
-  descriptor bounds and null rejection, invalid recognition groups and blockers,
-  exact tray multiplicity, changed tool mask retry guard, and screenshot throttling.
-- 16,728 core checks, 2,011 speed/cache checks, 148 multi-touch checks,
-  604 route checks, 12,758 deep planning/cadence checks.
-- 6,000 randomized legal-position checks and all 64 delivery patterns are included.
-- Three synthetic stack configurations and 1,000 seeds each ran in the existing historical
-  strategy harness. These are not real-game clear rates and not a 3.5 vs 4.0 device comparison.
+The synthetic 4.0 Android regression scenarios reproduced three problems:
+the helper window may be included in occlusion when platform bounds are too broad;
+repeated unrelated window events may keep resetting a paused session; and a
+previously open game may have no fresh mini-game event when the helper starts.
+A stale excluded window ID was also independently reproduced. These are
+reproducible code paths, not a claim about exact OEM window metadata.
 
-## Independent paired QA (synthetic data)
+4.1 separates own overlay identity from its actual hitbox, distinguishes
+non-game/cover/active windows, preserves a verified game marker only within
+its host, bounds explicit visual proof to four capture attempts, and prevents
+repeated benign events from extending a recovery. Real notifications, unknown
+overlays, payment/chat/feed, host switches, lock, timeouts and old callbacks
+remain protected. WeChat and Douyin have independent exact-package routing;
+the latter remains experimental.
 
-The same seed corpus was run against original 3.5 and release 4.0:
+## Reproduction and regression tests
 
-| Check | 3.5 | 4.0 |
-|---|---:|---:|
-| Existing JVM checks | 32,249 | 32,249 |
-| New JVM regression checks | — | 25 |
-| Toolbar recognition: 8 states × 2 skins × 5 stages × 4 dim ratios × 3 gains | 960/960 | 960/960 |
-| Cross-theme result receipt | 80/80 | 80/80 |
-| Occluded toolbar safely rejected | 240/240 | 240/240 |
-| Layered modeled boards cleared | 539/2,700 | 539/2,700 |
-| Clear regressions or gains on paired boards | — | 0 / 0 |
-| Rack overflow | 0 | 0 |
-| Idealized static 54-card rounds cleared | 48/48 | 48/48 |
-| Duplicate one-to-one board continuity | Fail | Pass |
-| Missing duplicate during single move | Fail | Pass |
-| Core refuses retry with changed tool mask | Fail | Pass |
-| Accepted prefix after interrupted series | Pass | Pass |
+- Core Java: `python3 tests/run.py` passed 32,274 assertions, including 6,000
+  randomized legal positions and all 64 delivery patterns.
+- Independent synthetic recognition fixture passed 960/960 toolbar combinations
+  (eight masks, multiple dim/exposure/theme conditions), 80/80 theme changes,
+  and 240/240 occluded toolbar rejections; the recognition engine is unchanged.
+- Android Robolectric API 35: final APK/class snapshot passed **69 JUnit test methods (67 executed, 2 screenshot-dependent assumptions skipped)** in 34.069 seconds cloud time: `python3 tests/android/run.py <robolectric dependency directory>`.
+  Added `WindowHandoffTest` using synthetic window/controller fixtures rather
+  than private screenshots: own overlay and true occlusion, repeated events,
+  active-window fallbacks, stale marker, in-place task return, exact host
+  launch intent, host switching, generic game proof, four-frame/failure budget
+  and no late tap.
+- Previous 4.0 test results are archived in `RESULTS-4.0.md`. Planner,
+  matching and cadence are unchanged in this hotfix; there is no new
+  complete-round speed or clear-rate claim.
 
-All paired planner outcome, move count, available batch and peak rack measures were
-identical. The 48 virtual timing traces were also identical. The default policy remains
-conservative and no full-round speed gain or clear-rate gain is established.
+## Limits / 局限
 
-Three alternating cloud-JVM runs measured 120 reads per fixture state after a 30-read
-warmup. Median of run means (milliseconds):
+No physical Android, WeChat or Douyin gameplay execution in the cloud.
+No assertion of universal compatibility or guaranteed clearing. Follow
+`docs/device-acceptance.md` for real-device acceptance; private device
+screenshots and signing material are excluded.
 
-| Fixture | 3.5.0 | 4.0 candidate |
-|---|---:|---:|
-| Simple repeated | 3.520 | 2.919 |
-| Simple changing | 4.537 | 4.118 |
-| Dense repeated | 5.766 | 5.461 |
-| Dense changing | 9.863 | 9.718 |
-
-Cloud load varied and some individual measurements regressed. This is a limited
-host microbenchmark (no GPU, Android UI, game animation or touch transport), not
-a statistically robust claim of device speed. The final exact-source rerun reconfirmed
-all correctness/paired outcomes; its timing likewise varied.
-
-Reproduce with generated geometric shapes, no original game screenshot:
-
-```bash
-python3 tests/run.py --independent
-python3 tests/run.py --independent edge
-python3 tests/run.py --independent bench 300 > planner.csv
-python3 tests/run.py --independent round > cadence.csv
-python3 tests/run.py --independent perf
-```
-
-## Android service simulation
-
-The optional Robolectric Android 15 suite was run against the built APK and classes
-using Robolectric 4.14.1 and its dependencies. JUnit registered 39 tests, 37 executed
-successfully and two screenshot-dependent tests were skipped by their assumptions
-(no original user screenshots supplied). The final run completed in 26.812 seconds.
-Coverage includes window interruptions, used-item mask transitions, gesture sequences,
-late callbacks, capture-generation invalidation, and the bounded verification deadline.
-This is Android service simulation, not an actual handset or WeChat game test.
-
-## Limitations
-
-The separate synthetic device fixture and fixture-only assistant APKs also compiled with independent
-ephemeral signing keys; neither was installed or operated on a device. The fixture assistant package
-is distinct from the production package.
-
-No real Android handset or WeChat round was available. Do not claim a game clear rate,
-physical-device compatibility, native multitouch throughput, or measured total-round speed
-based on JVM simulation. The optional Android simulator suite requires its own dependencies.
-Use docs/device-acceptance.md for the physical acceptance procedure.
+The pre-existing toolbar transition test now explicitly supplies an
+`AppBrandUI` game root before a five-frame toolbar scenario; its assertions
+remain unchanged. Generic-root tests exercise the stricter four-attempt
+proof limit separately. Transition frames count against this limit.

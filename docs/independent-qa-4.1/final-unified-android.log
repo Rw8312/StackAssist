@@ -1,0 +1,23 @@
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+JUnit version 4.13.2
+.Invalid ID 0x00000000.
+Overlay - auto, stop, close, restart, interrupt OK
+.Invalid ID 0x00000000.
+Launcher ComponentInfo{cn.local.stackassist4/cn.local.stackassist.MainActivity}
+Invalid ID 0x00000000.
+.OS generation 1 simultaneous pointers, 7 frames, 0..48ms
+OS generation 2 simultaneous pointers, 7 frames, 0..48ms
+OS generation 3 simultaneous pointers, 7 frames, 0..48ms
+..Two sets: six independent taps before one result frame, six credited.
+...............19 tool transitions: old pending move discarded, first move replanned.
+............................Invalid ID 0x00000000.
+....................Single-contact host: 6 confirmed, result frames=1, simulated elapsed=1002 ms
+.Host requires 100ms: sent=6, accepted=6, confirmed=6, frames=1, time=1002
+Host requires 125ms: sent=6, accepted=6, confirmed=6, frames=1, time=1002
+Host requires 150ms: sent=9, accepted=6, confirmed=6, frames=4, time=2376
+
+Time: 34.069
+
+OK (69 tests)
+

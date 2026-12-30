@@ -27,7 +27,7 @@ final class FloatPanel {
                 WRAP_CONTENT,TYPE_ACCESSIBILITY_OVERLAY,flags,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         p.y=ui.dp(3);
-        p.setTitle("叠牌助手 4.0");
+        p.setTitle(AssistService.PANEL_TITLE);
         return p;
     }
     void show() {
@@ -74,10 +74,21 @@ final class FloatPanel {
         action("停止",ORANGE,0xff482006,v->service.stop("已停止"));exit();
     }
     void progress(String s) { if(label!=null && !s.contentEquals(label.getText()))label.setText(s); }
-    boolean overlaps(float x,float y) {
-        if(bar==null || !bar.isShown() || bar.getWidth()<=0) return true;
+    private Rect actualBounds(){
+        if(bar==null || !bar.isShown() || bar.getWidth()<=0 || bar.getHeight()<=0)return null;
         int[] pos=new int[2];bar.getLocationOnScreen(pos);
-        Rect box=new Rect(pos[0],pos[1],pos[0]+bar.getWidth(),pos[1]+bar.getHeight());
+        return new Rect(pos[0],pos[1],pos[0]+bar.getWidth(),pos[1]+bar.getHeight());
+    }
+    boolean sameBounds(Rect reported){
+        Rect box=actualBounds();
+        if(box==null || reported.isEmpty())return false;
+        int tolerance=ui.dp(8);
+        return Math.abs(box.left-reported.left)<=tolerance && Math.abs(box.right-reported.right)<=tolerance &&
+                Math.abs(box.top-reported.top)<=tolerance && Math.abs(box.bottom-reported.bottom)<=tolerance;
+    }
+    boolean overlaps(float x,float y) {
+        Rect box=actualBounds();
+        if(box==null)return true;
         box.inset(-ui.dp(5),-ui.dp(5));
         return box.contains((int)x,(int)y);
     }

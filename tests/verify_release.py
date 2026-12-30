@@ -1,7 +1,7 @@
 """Check the exact release identity, package version, APK schemes, layout and permissions.
 
-Usage: python3 tests/verify_release.py StackAssist-4.0.apk
-       python3 tests/verify_release.py StackAssist-4.0.apk StackAssist-3.5.apk
+Usage: python3 tests/verify_release.py StackAssist-4.1.apk
+       python3 tests/verify_release.py StackAssist-4.1.apk StackAssist-4.0.apk
 For an independent local build add --signer YOUR_CERT_SHA256 (not the release fingerprint).
 """
 from pathlib import Path
@@ -37,8 +37,14 @@ if __name__=="__main__":
     parser.add_argument("--signer",default=release_signer)
     args=parser.parse_args()
     require(re.fullmatch("[0-9a-fA-F]{64}",args.signer),"Expected a SHA-256 fingerprint")
-    verify(args.apk,"cn.local.stackassist4",9,"4.0.0",args.signer)
+    verify(args.apk,"cn.local.stackassist4",10,"4.1.0",args.signer)
     print("Certificate SHA-256",args.signer)
     if args.legacy:
-        verify(args.legacy,"cn.local.stackassist34",8,"3.5.0",legacy_signer)
-        print("3.5 and 4.0 are different package identities: fresh install, not in-place upgrade.")
+        suffix=".exe" if os.name=="nt" else ""
+        old_info=checked(tools/("aapt2"+suffix),"dump","badging",args.legacy)
+        if "package: name='cn.local.stackassist4'" in old_info:
+            verify(args.legacy,"cn.local.stackassist4",9,"4.0.0",args.signer)
+            print("4.0 to 4.1: same package and certificate, increasing versionCode. Real upgrade not device-tested.")
+        else:
+            verify(args.legacy,"cn.local.stackassist34",8,"3.5.0",legacy_signer)
+            print("3.5 and 4.1 are different package identities: fresh install, not in-place upgrade.")

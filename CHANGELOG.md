@@ -1,8 +1,17 @@
 # Changelog
 
+## v4.1.0 — Window handoff and recovery hotfix
+
+- Avoid false cover pauses caused by proven own-overlay bounds or narrow nonfocused system edge handles, retaining strict target overlap checks.
+- Deduplicate stale window-state notifications without weakening actual overlay, focus, lock and app-switch guards.
+- Preserve existing mini-game structural identity when the helper opens, return to prior task, use a short explicit visual proof for unknown roots.
+- Add experimental explicit Douyin host support and sanitized pause diagnostics. No real Douyin/phone compatibility result claimed.
+- Same application ID and certificate as 4.0; versionCode increments to 10.
+
+
 ## v4.0.0 — Reliability and release engineering
 
-Implemented 17 items covering cache and matching, bounded planning, capture and gesture lifecycle, theme and tool-state verification, UI, reproducibility and signing. See README for the enumerated changes and tests/RESULTS.md for measured limitations. Independent QA and Android host simulation completed; physical device validation remains open.
+Implemented 17 items covering cache and matching, bounded planning, capture and gesture lifecycle, theme and tool-state verification, UI, reproducibility and signing. See README for the enumerated changes and tests/RESULTS-4.0.md for measured limitations. Independent QA and Android host simulation completed; physical device validation remains open.
 
 ## Restored history
 

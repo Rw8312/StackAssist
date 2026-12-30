@@ -1,12 +1,19 @@
-# StackAssist 4.0 · 叠牌助手
+# 羊了个羊自动通关插件
 
-适用于 Android 11 及以上版本，面向微信本体的竖屏《羊了个羊》对局。只有「智能极速」一种自动出牌方式。支持「移出」「撤回」「洗牌」三个按钮全部八种明暗组合。
+**StackAssist 4.1 · Yang Le Ge Yang Auto-Clear Plugin**
+
+[简体中文](README.md) | [English Documentation](README.en.md) | [最新发布 / Latest release](https://github.com/wolsoug-ai/StackAssist/releases/latest)
+
+> Android 开源自动通关辅助工具：本地牌面识别、自动推演、自动出牌与中断恢复。支持微信，新增抖音实验入口；不保证实际通关。
+> Open-source Android auto-clear assistant for Yang Le Ge Yang: offline tile recognition, look-ahead planning, automated input and interruption recovery. WeChat and experimental Douyin routing; real-game completion is not guaranteed.
+
+适用于 Android 11 及以上版本，面向微信本体及抖音本体的竖屏《羊了个羊》对局（抖音为实验适配，尚无实机验证）。只有「智能极速」一种自动出牌方式。支持「移出」「撤回」「洗牌」三个按钮全部八种明暗组合。
 
 ## 使用
 
-1. **4.0 使用新应用 ID：`cn.local.stackassist4`，新证书签名。** 原 3.5 的签名私钥未随历史源代码提供，不能伪造原证书或承诺覆盖更新。4.0 可作为新应用安装，保留旧版作回退测试，但只能启用一个版本的无障碍服务。安装后由本人重新授权。旧版 3.4 和 3.5 是否能覆盖，以原始安装包证书核验为准。
+1. **4.1 延用 4.0 的应用 ID `cn.local.stackassist4` 与相同签名证书（versionCode 10）。** 具有覆盖升级必要条件；实际手机安装/无障碍授权尚需确认。3.5 及以前不同应用 ID，不能直接覆盖为 4.1；只启用一个版本的无障碍服务。
 2. 打开助手，确认无障碍服务显示「已连接」。需要授权时，由本人在系统设置中开启同名服务。
-3. 点「开启自动并打开微信」，进入竖屏对局即可。若手机未提供可识别的小程序窗口名，进入对局后可点浮窗「自动」重新识别。
+3. **已先打开游戏再打开助手**：点「返回已有对局并自动」，退回上一任务，不强制重新打开微信或抖音首页。也可选「开启自动并打开微信」或「开启自动并打开抖音」后进入对局。窗口结构信息不完整时，已明确请求返回对局的一次短时验证最多四帧，必须连续确认完整游戏画面才能尝试点击；如果没有确认游戏，停止后在真实牌面点浮窗「自动」。
 4. 点浮窗「停止」取消未发送的点击，点 × 关闭。使用完毕可在系统设置里关闭服务。
 
 「截图看推演」只做本机静态预览，无需开启无障碍。结果中显示三个图标的明暗状态，变暗按已用处理。选择一张包含七格槽的完整竖屏截图，橙色数字是当前可消明牌的拟定顺序。没有确定组合时，橙圈标记建议首点。推演会根据新翻开的亮牌重新计算。
@@ -24,8 +31,8 @@
 ## 中断与恢复
 
 - 调音量或弹出消息横幅时，若助手检测到系统中断、失去焦点或交互区被遮挡，会显示「遮挡暂停 · 等待恢复」。清空排队的点击、上一帧及未完成的推演。已交给系统的触点可能仍会生效。
-- 暂停期间只检查窗口状态，不发起新的截图或点击。遮挡解除后连续两次确认同一微信窗口，重新读取至少两帧稳定牌面，并单独核对第一张牌的结果。中断前的速度适配保留。
-- 遮挡等待上限 45 秒。识别不到完整牌面时显示具体原因。锁屏、切换应用、进入微信聊天或支付页面、换到另一个游戏窗口以及主动按「停止」后，均不会自动跨窗口继续。再次游玩时请重新启动自动。
+- 暂停期间只检查窗口状态，不发起新的截图或点击。遮挡解除后连续两次确认同一已确认游戏平台窗口，重新读取至少两帧稳定牌面，并单独核对第一张牌的结果。中断前的速度适配保留。
+- 遮挡等待上限 45 秒。识别不到完整牌面时显示具体原因。锁屏、切换应用、进入已知聊天、信息流或支付页面、换到另一个游戏窗口以及主动按「停止」后，均不会自动跨窗口继续。再次游玩时请重新启动自动。
 - 重新打开后，如果「移出」已经用过，助手会同时检查深蓝边、图标和文字特征。已移出的牌仍可供选择，取牌后若剩余牌重新居中，会按图案和相对顺序核对。不会自动按道具按钮。
 - 如出现「等待道具栏完整显示」，请保持完整竖屏并移开盖住下方道具栏的浮层。持续缺失道具栏约 12 秒则会提示并停止。截图预览是静态分析，能识别图案不代表已满足自动点击的全部条件。
 
@@ -46,7 +53,7 @@
 
 ## 边界与隐私
 
-无障碍服务能够查看屏幕并模拟点击，请仅在信任应用时授权。应用不申请联网权限，不保存截图文件，帧数据仅用于本机处理。每次出手前检查微信前台、屏幕尺寸及遮挡。连续点击之间不重新截图，同一窗口突然弹出对话框或重新排牌时仍有误点风险。遇到长时间无法确认、锁屏、实际切换应用或系统拒绝截屏等情况会停止。不会主动操作广告、分享、道具、支付或复活按钮。自动操作可能违反游戏规则。本版没有在真实微信对局验证整局用时和通关率，不规避游戏平台规则或反作弊。请仅在获得允许的环境使用，无任何账号安全或通关保证。
+无障碍服务能够查看屏幕并模拟点击，请仅在信任应用时授权。应用不申请联网权限，不保存截图文件，帧数据仅用于本机处理。每次出手前检查锁定的微信/抖音前台、屏幕尺寸及遮挡。连续点击之间不重新截图，同一窗口突然弹出对话框或重新排牌时仍有误点风险。遇到长时间无法确认、锁屏、实际切换应用或系统拒绝截屏等情况会停止。不会主动操作广告、分享、道具、支付或复活按钮。自动操作可能违反游戏规则。本版没有在真实微信或抖音对局验证整局用时和通关率，不规避游戏平台规则或反作弊。请仅在获得允许的环境使用，无任何账号安全或通关保证。
 
 ## 构建与测试
 
@@ -70,10 +77,19 @@ python3 tests/run.py --tools 43069.png 43070.png 43075.png 43069_srgb.png 43070_
 python3 tests/compare.py ../v32/StackAssist 43069.png 43070.png 43075.png
 ```
 
-4.0 测试说明见 tests/RESULTS.md，原测试报告保留为 tests/RESULTS-3.5.md。tests/LegacyTempo.java 和 tests/LookAhead.java 仅用于历史回归。正式安装包只编译 app/src/main，不会包含这些旧模式、测试夹具或用户截图。
+4.1 测试说明见 tests/RESULTS.md；4.0、3.5 的报告分别保留为 tests/RESULTS-4.0.md、tests/RESULTS-3.5.md。tests/LegacyTempo.java 和 tests/LookAhead.java 仅用于历史回归。正式安装包只编译 app/src/main，不会包含这些旧模式、测试夹具或用户截图。
 
 
-## 4.0 本次实现
+## 4.1 热修复
+
+- 修复浮窗自身的粗糙/异常遮挡范围造成的误暂停：仅确认自身身份、非聚焦浮窗才豁免，并保留实际浮窗及每个点击坐标的遮挡核对。
+- 处理部分系统窄边条：仅对非聚焦的窄外围系统窗口放宽整屏遮挡判断，真正盖住目标、音量框、通知窗、输入法或未知浮层仍暂停。
+- 同一已确认游戏窗口在收到与实际遮挡无关的窗口事件时不必丢掉计划；对可能在窗口列表更新前到达的明确中断信号仍保守暂停。重复旧事件不无限延长静默等待。
+- 保留已打开小游戏的结构身份（不记录界面文字），支持重新返回原任务；如果 OEM 仅暴露通用窗口，明确请求启动后进行短时牌面验证，不能绕过完整卡槽/道具栏和连续稳定帧门槛。
+- 新增抖音主客户端的明确包名匹配与启动入口。对方窗口、聊天/信息流/支付/其他非游戏界面继续拒绝，锁屏仍停止，不跨应用继续。抖音实际布局及真实设备触控兼容性尚未验证。
+- 浮窗输出无隐私内容的暂停原因，例如系统或其他浮层、前方应用窗口、窗口焦点、助手浮窗盖住目标或其他窗口盖住目标，便于排查。
+
+## 4.0 历史实现（4.1 保留）
 
 | # | 优化 | 实际改动 |
 |---|---|---|
@@ -99,15 +115,15 @@ python3 tests/compare.py ../v32/StackAssist 43069.png 43070.png 43075.png
 
 ## 安装包签名
 
-4.0 发布包使用新的本地开发者 RSA 3072 自签名证书，APK v2 和 v3 均验证通过，未经过应用商店或手机厂商审核。4.0 的应用 ID 与 3.5 不同；不会冒充旧版身份。源码不携带签名密钥、密码或游戏截图。后续要覆盖安装同一应用 ID 的 4.x 版本，需要保留同一个私钥；独立编译者会得到自己的签名，应自行管理备份并使用自己的安装身份。
+4.1 发布包沿用 4.0 的本地开发者 RSA 3072 自签名证书，APK v2/v3 均验证通过，未经过应用商店或手机厂商审核。4.1 和 4.0 的应用 ID 相同，且与 3.5 不同。源码不携带签名密钥、密码或游戏截图。后续要覆盖安装同一应用 ID 的 4.x 版本，需要保留同一个私钥；独立编译者会得到自己的签名，应自行管理备份并使用自己的安装身份。
 
-4.0 证书 SHA-256：`bb5726b078d74e1d8fd08b6853e2aca6146c047c7cdea69ac455b73b52ac23d6`。
+4.1 证书 SHA-256：`bb5726b078d74e1d8fd08b6853e2aca6146c047c7cdea69ac455b73b52ac23d6`。
 
-发布包 SHA-256：`0d75b5efaae05a1c6b4cf775cc8ea34b803c1eccbba3f14950e671a22b46ef50`。
+发布包 SHA-256：`2e26f9e66901ea2cec5fffeef6bb750d6a2fccd9e40ef12286e0d1115e124ecb`。
 
 ```bash
-python3 tests/verify_release.py StackAssist-4.0.apk
-python3 tests/verify_release.py StackAssist-4.0.apk StackAssist-3.5.apk
+python3 tests/verify_release.py StackAssist-4.1.apk
+python3 tests/verify_release.py StackAssist-4.1.apk StackAssist-4.0.apk
 ```
 
 本地独立构建请给核验脚本传入自己的公开证书指纹：`--signer <sha256>`。签名不是设备安全扫描的替代。真实游戏、系统权限授权和设备实装仍需用户在安全获准环境自行确认。
@@ -120,4 +136,7 @@ python3 tests/verify_release.py StackAssist-4.0.apk StackAssist-3.5.apk
 - [独立代码/发布审查](docs/REVIEW-4.0.md) · [独立 QA 可复现实验、日志和原始模拟结果](docs/independent-qa/README.md)
 - [本机设备验收说明](docs/device-acceptance.md)
 
-English summary: an independent Android 11+ offline tile-matching research and accessibility assistant integrating recognition, bounded planning, verifiable actions and interruption recovery. It is not affiliated with any game publisher. Releases v1.0 through v3.5 reproduce the original delivered archives; tags record imported snapshots rather than invented historical commit dates. Version 4.0 is a signed fresh install with an intentionally different package ID. Host simulation is not evidence of a real gameplay win rate or speedup. Only use automation where permitted.
+English summary: an independent Android 11+ offline tile-matching research and accessibility assistant integrating recognition, bounded planning, verifiable actions and interruption recovery. It is not affiliated with any game publisher. Releases v1.0 through v3.5 reproduce the original delivered archives; tags record imported snapshots rather than invented historical commit dates. Version 4.0 introduced a new signing identity; 4.1 keeps that identity and fixes handoff/window recovery, with experimental Douyin support. Host simulation is not evidence of a real gameplay win rate or speedup. Only use automation where permitted.
+
+
+[4.1 独立窗口恢复测试 · Independent handoff QA](docs/independent-qa-4.1/README.md)
