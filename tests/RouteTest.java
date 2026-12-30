@@ -108,7 +108,7 @@ final class RouteTest {
         check(plan(pair)==null,"do not queue uncertain reveals");
     }
     static void timing(){
-        Tempo q=new Tempo(Tempo.Mode.FAST);MultiTap r=six();
+        LegacyTempo q=new LegacyTempo(LegacyTempo.Mode.FAST);MultiTap r=six();
         int t=0;
         for(int j=0;j<r.count();j++)t+=q.press(false)+(j==0?0:q.quiet(j==r.split));
         long elapsed=t+q.delay(q.settleSequence(false),t);

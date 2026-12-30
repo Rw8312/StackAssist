@@ -100,6 +100,7 @@ final class MultiTap {
     }
     int count(){return targets.length;}
     int confirmed(){return accepted;}
+    boolean clean(){return !interrupted && samples==1 && accepted==count();}
     void interrupted(int sent){
         interrupted=true;
         issued=Math.max(0,Math.min(targets.length,sent));

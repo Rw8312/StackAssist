@@ -27,7 +27,7 @@ public class StartTest {
         }
         return null;
     }
-    @Test public void startAndCheckModes() throws Exception {
+    @Test public void startAndConfirmOneMode() throws Exception {
         ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup();
         MainActivity m=controller.get();
         PackageManager pm=m.getPackageManager();
@@ -42,18 +42,13 @@ public class StartTest {
         assertEquals(PackageManager.PERMISSION_DENIED,pm.checkPermission("android.permission.INTERNET",m.getPackageName()));
         View root=m.findViewById(android.R.id.content);
         assertNotNull(find(root,"叠牌助手 3"));
-        assertTrue(find(root,"极速").isSelected());
-        assertFalse(find(root,"稳妥").isSelected());
-        for(String option:new String[]{"均衡","稳妥","极速","均衡"}){
-            assertTrue(find(root,option).performClick());
-            assertTrue(find(root,option).isSelected());
-            System.out.println("selected "+option);
-        }
+        assertNotNull(find(root,"智能极速"));
+        for(String old:new String[]{"均衡","稳妥","极速","逐张点击","推演连点","多指同点","仅消明牌","仅开启预览浮窗"})
+            assertNull(find(root,old));
         controller.recreate();m=controller.get();
         root=m.findViewById(android.R.id.content);
-        assertTrue(find(root,"均衡").isSelected());
-        assertFalse(find(root,"极速").isSelected());
-        assertEquals(1,m.getSharedPreferences("local",0).getInt("speed",-1));
+        assertNotNull(find(root,"智能极速"));
+        assertNotNull(find(root,"选择截图"));
         assertTrue(find(root,"开启无障碍服务").performClick());
         assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
         assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
@@ -82,11 +77,11 @@ public class StartTest {
         assertNull(find(p.bar,"停止"));
         assertTrue(find(p.bar,"×").performClick());
         assertNull(p.bar);
-        assertTrue(find(root,"仅开启预览浮窗").performClick());
-        assertNotNull(find(p.bar,"进入对局后预览"));
+        assertTrue(find(root,"开启自动并打开微信").performClick());
+        assertNotNull(find(p.bar,"等待小游戏"));
         service.onInterrupt();
         assertNull(p.bar);
-        System.out.println("Overlay - auto, stop, close, preview, interrupt OK");
+        System.out.println("Overlay - auto, stop, close, restart, interrupt OK");
         controller.pause().stop().destroy(); sc.destroy();
         assertNull(AssistService.active);
     }
@@ -118,19 +113,5 @@ public class StartTest {
             }
             System.out.println("OS generation "+count+" simultaneous pointers, "+samples.size()+" frames, 0..48ms");
         }
-    }
-    @Test public void inputPreference() throws Exception {
-        ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup();
-        MainActivity m=controller.get();
-        View root=m.findViewById(android.R.id.content);
-        assertTrue(find(root,"推演连点").isSelected());
-        for(String style:new String[]{"多指同点","逐张点击","推演连点","多指同点"}){
-            assertTrue(find(root,style).performClick());
-            assertTrue(find(root,style).isSelected());
-        }
-        assertEquals(1,m.getSharedPreferences("local",0).getInt("input32",-1));
-        controller.recreate();
-        assertTrue(find(controller.get().findViewById(android.R.id.content),"多指同点").isSelected());
-        controller.pause().stop().destroy();
     }
 }

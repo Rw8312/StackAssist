@@ -101,18 +101,18 @@ final class Screens {
             canvas.drawText(String.valueOf(choice.group),choice.x,choice.y-r+6,p);
         }
     }
-    static void order(Canvas canvas,MultiTap route){
+    static void order(Canvas canvas,DeepPlan plan){
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTextAlign(Paint.Align.CENTER);p.setFakeBoldText(true);p.setTextSize(21);
-        for(int i=0;i<route.count();i++){
-            Vision.Tile tile=route.targets[i];
+        int i=0;
+        for(Vision.Tile[] group:plan.visible)for(Vision.Tile tile:group){
             float r=tile.side*.465f;
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(5);
             p.setColor(0xffff8919);canvas.drawRoundRect(tile.x-r,tile.y-r,tile.x+r,tile.y+r,8,8,p);
             p.setStyle(Paint.Style.FILL);p.setColor(0xff522500);
             canvas.drawCircle(tile.x+17,tile.y+16,17,p);
             p.setColor(0xffffad48);canvas.drawCircle(tile.x+17,tile.y+16,15,p);
-            p.setColor(0xff462000);canvas.drawText(Integer.toString(1+i),tile.x+17,tile.y+23,p);
+            p.setColor(0xff462000);canvas.drawText(Integer.toString(++i),tile.x+17,tile.y+23,p);
         }
     }
 }

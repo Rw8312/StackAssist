@@ -1,84 +1,49 @@
 package cn.local.stackassist;
 
-/** All delays are milliseconds. No Android dependency, deterministic unit tests. */
+/** One automatic policy. Learn from confirmed groups, not from delivery callbacks.
+ * Timing parameters are local to the run. All values are in milliseconds. */
 final class Tempo {
-    enum Mode {
-        FAST("极速",360,225,355,36),
-        BALANCED("均衡",460,340,490,48),
-        STEADY("稳妥",630,610,800,65);
-        final String label;
-        final int gap,ordinary,clear,press;
-        Mode(String label,int gap,int ordinary,int clear,int press) {
-            this.label=label;this.gap=gap;this.ordinary=ordinary;this.clear=clear;this.press=press;
-        }
-        static Mode of(int pref){
-            return pref==1?BALANCED:pref==2?STEADY:FAST;
-        }
-    }
-    final Mode mode;
-    private int floor,penalty,streak;
-    private int pauseExtra,limited,singles,losses;
-    private long began=-1, sum;
-    private int verified;
-    Tempo(Mode m){mode=m;floor=m.gap;}
-    int gap(){return floor;}
-    long delay(long request,long sinceLastCapture){
-        return Math.max(request,Math.max(0,floor-sinceLastCapture));
-    }
-    void tooSoon(){
-        // Learn a conservative minimum from the system response for this run.
-        floor=Math.min(1400,Math.max(530,floor+155));
-        slow();
-    }
-    void slow(){
-        streak=0;
-        if(mode!=Mode.STEADY)penalty=Math.min(310,penalty+90);
-    }
-    void verified(long now,boolean level){verified(now,level,1);}
-    void verified(long now,boolean level,int count){
-        if(count<1){began=-1;return;}
-        if(!level && began>=0 && now>began){
-            sum+=now-began;verified+=count;
-        }
-        began=-1;
-        if(singles>0)singles--;else if(limited>0)limited--;
-        if(++streak>=3){
-            penalty=Math.max(0,penalty-35);pauseExtra=Math.max(0,pauseExtra-10);
-            losses=0;streak=0;
-        }
-    }
-    // Independent OS gestures. The delay starts when Android finishes
-    // delivering the previous tap, not when the request was submitted.
-    int quiet(boolean nextSet){
-        return (mode==Mode.FAST?(nextSet?108:44):(nextSet?155:85))+pauseExtra;
-    }
-    int settleSequence(boolean reveal){
-        return (mode==Mode.FAST?(reveal?240:310):mode.clear)+penalty;
-    }
-    int groupLimit(){
-        if(singles>0 || mode==Mode.STEADY)return 0;
-        return mode==Mode.FAST && limited==0?2:1;
-    }
+    private int gap=360,penalty;
+    private int interval=128,minInterval=80,limited,singles,misses,verified;
+    private long began=-1,sum;
+    int gap(){return gap;}
+    long delay(long request,long elapsed){return Math.max(request,Math.max(0,gap-elapsed));}
+    void tooSoon(){gap=Math.min(1400,Math.max(530,gap+155));slow();}
+    void slow(){penalty=Math.min(285,penalty+55);}
+    int interval(){return interval;}
+    int window(){return singles>0?0:limited>0?3:6;}
     void missed(boolean empty){
+        misses++;limited=4;
+        minInterval=Math.min(208,Math.max(minInterval,interval+24));
+        interval=Math.min(224,Math.max(interval+44,minInterval));
+        if(misses>=2 || empty)singles=3;
         slow();
-        pauseExtra=Math.min(100,pauseExtra+32);
-        limited=3;
-        if(++losses>=2 || empty)singles=3;
+    }
+    void groupResult(boolean complete,boolean clean,boolean empty){
+        if(!complete){missed(empty);return;}
+        if(!clean){
+            // A delayed animation does not prove that a tap was lost.
+            slow();return;
+        }
+        if(limited>0)limited--;
+        interval=Math.max(minInterval,interval-8);penalty=Math.max(0,penalty-20);
+        misses=0;
+    }
+    void verified(long now,boolean level,int count){
+        if(count>0 && !level && began>=0 && now>began){sum+=now-began;verified+=count;}
+        began=-1;
+        if(count==1 && singles>0)singles--;
+        if(count>0)penalty=Math.max(0,penalty-8);
     }
     void start(long now){if(began<0)began=now;}
+    int press(boolean retry){return retry?65:36;}
+    int quiet(boolean nextSet){return (nextSet?Math.max(144,interval+16):interval)-press(false);}
+    int settleSequence(){return 310+penalty;}
+    int after(boolean clears){return (clears?355:225)+penalty;}
+    int rescan(boolean valid,boolean level){return level?650:valid?65:Math.max(300,penalty+220);}
     String label(){
-        if(verified==0)return mode.label;
-        long tenths=(sum+50L*verified)/(100L*verified);
-        return mode.label+" "+(tenths/10)+"."+(tenths%10)+"秒/张";
+        if(verified==0)return "自动";
+        long hundredths=(sum+5L*verified)/(10L*verified);
+        return (hundredths/100)+"."+(hundredths%100<10?"0":"")+(hundredths%100)+"秒/张";
     }
-    int after(boolean clears) {return (clears?mode.clear:mode.ordinary)+penalty;}
-    int rescan(boolean valid,boolean level) {
-        if(mode==Mode.STEADY || level)return 650;
-        if(!valid)return Math.max(300,penalty+220);
-        return 65;
-    }
-    boolean single(boolean clears){
-        return mode==Mode.FAST || (mode==Mode.BALANCED && !clears);
-    }
-    int press(boolean retry){return retry?65:mode.press;}
 }

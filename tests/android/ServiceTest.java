@@ -80,15 +80,17 @@ public class ServiceTest {
     @org.junit.After public void clean(){if(sc!=null)sc.destroy();}
     void waitMs(int ms){shadowOf(android.os.Looper.getMainLooper()).idleFor(ms,java.util.concurrent.TimeUnit.MILLISECONDS);}
     int gestures(){return shadow.getGesturesDispatched().size();}
-    @Test public void simultaneousFailureUsesSequence()throws Exception{
-        setup(true,0);
-        send(0);send(0);expect(1,3);
-        send(1);send(1);assertEquals(1,gestures());
-        send(1);expect(2,1);
-        assertEquals(1,field("steps"));assertEquals(false,field("multiEnabled"));
-        assertEquals("SERIES",field("phase").toString());
-        waitMs(95);expect(3,1);
+    @Test public void missedInputsReduceExposure()throws Exception{
+        setup(0,0);send(0,true);send(0,true);
+        for(int i=1;i<=6;i++){
+            expect(i,1);if(i<6)waitMs(i==3?108:92);
+        }
         assertEquals("VERIFY",field("phase").toString());
+        send(2,true);assertEquals(6,gestures());
+        send(2,true);assertEquals(2,field("steps"));
+        assertTrue(((Tempo)field("tempo")).interval()>128);
+        assertEquals(3,((Tempo)field("tempo")).window());
+        assertEquals(7,gestures());
     }
     @Test public void twoGroupsOneFrame()throws Exception{
         setup(0,0);
@@ -105,7 +107,7 @@ public class ServiceTest {
             waitMs(36);assertEquals(i+1,gestures());
             expect(i+1,1);
             if(i<5){
-                int quiet=i==2?108:44;
+                int quiet=i==2?108:92;
                 waitMs(quiet-1);assertEquals(i+1,gestures());
                 assertEquals("index="+i+" "+((FloatPanel)field("panel")).label.getText(),"SERIES",field("phase").toString());waitMs(1);
             }
@@ -126,7 +128,7 @@ public class ServiceTest {
         assertEquals("IDLE",field("phase").toString());
     }
     @Test public void cancelDuringSeries()throws Exception{
-        setup(0,0);send(0);send(0);expect(1,1);waitMs(48);
+        setup(0,0);send(0);send(0);expect(1,1);waitMs(96);
         ShadowAccessibilityService.GestureDispatch second=shadow.getGesturesDispatched().get(1);
         second.callback().onCancelled(second.description());
         second.callback().onCompleted(second.description());
@@ -148,29 +150,37 @@ public class ServiceTest {
         service.stop("停止");expect(1,1);waitMs(200);
         assertEquals("IDLE",field("phase").toString());assertEquals(1,gestures());
     }
-    @Test public void balancedOnlyOneSet()throws Exception{
-        setup(0,1);send(0);send(0);
-        MultiTap route=(MultiTap)field("batch");assertEquals(1,route.sets);assertEquals(3,route.count());
-        expect(1,1);waitMs(85);expect(2,1);waitMs(85);expect(3,1);
-        send(3);assertEquals(3,gestures());send(3);assertEquals(4,gestures());
+    @Test public void ignoreEveryLegacyPreference()throws Exception{
+        setup(2,2);
+        service.getSharedPreferences("local",0).edit().putBoolean("safe",true).putBoolean("multi",false).commit();
+        send(0);send(0);MultiTap route=(MultiTap)field("batch");
+        assertNotNull(route);assertTrue(route.sequential);assertEquals(6,route.count());
+        assertEquals(128,((Tempo)field("tempo")).interval());
+        expect(1,1);
     }
-    @Test public void twoAndFull()throws Exception{
-        setup(true,1);send(1);send(1);expect(1,2);send(3);
-        assertEquals(1,shadow.getGesturesDispatched().size());
-        send(3);expect(2,3);assertEquals(2,field("steps"));
+    @Test public void doNotClickANewTileOnTheFirstObservation()throws Exception{
+        setup(0,0);send(0,true);send(0,true);
+        for(int i=1;i<=6;i++){expect(i,1);if(i<6)waitMs(i==3?108:92);}
+        Vision.Scan s=new Vision.Scan();s.h=1200;s.rail=900;s.controls=true;s.groups=3;
+        Vision.Tile old=new Vision.Tile(300,670,72,.98,new int[]{207});old.group=3;
+        s.board.add(old);
+        for(int x:new int[]{300,195,405}) {
+            Vision.Tile fresh=new Vision.Tile(x,385,72,.98,new int[]{68});fresh.group=1;s.board.add(fresh);
+        }
+        handle.invoke(service,s,0);assertEquals(6,gestures());
+        assertEquals("WATCH",field("phase").toString());
+        handle.invoke(service,s,0);assertEquals(7,gestures());
     }
     @Test public void stoppedByWindowChange()throws Exception{
         setup(true,0);send(0);setWindow("example.other");send(0);
         assertTrue(shadow.getGesturesDispatched().isEmpty());
         assertEquals("IDLE",field("phase").toString());
     }
-    @Test public void disabled()throws Exception{setup(false,0);send(0);send(0);expect(1,1);}
-    @Test public void steady()throws Exception{setup(true,2);send(0);send(0);expect(1,1);}
     @Test public void cancellation()throws Exception{
-        setup(true,0);send(0);send(0);
+        setup(0,0);send(0);send(0);
         ShadowAccessibilityService.GestureDispatch c=shadow.getGesturesDispatched().get(0);
-        c.callback().onCancelled(c.description());send(0);send(0);send(0);
-        assertEquals(1,shadow.getGesturesDispatched().size());send(0);expect(2,1);
+        c.callback().onCancelled(c.description());send(0);send(0);
+        assertEquals(1,gestures());send(0);expect(2,1);
         assertEquals(0,field("steps"));
     }
 }

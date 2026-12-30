@@ -65,7 +65,7 @@ public final class StrategyTrial {
                 int guess=error[v]<mistakes?decoy[v]:draw[v+1];
                 if(known[guess])s.hints.add(new Underlay.Hint(100+50*j,410,guess,new int[]{i},.86));
             }
-            Tile next=policy==0?oldPolicy(s):Planner.plan(s,false).tile;
+            Tile next=policy==0?oldPolicy(s):policy==2?DeepPlan.solve(s).first.tile:Planner.plan(s,false).tile;
             if(trace) {
                 System.out.printf("step=%d held=",step+1);
                 for(Tile r:s.rack)System.out.print(r.group+" ");

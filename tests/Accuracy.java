@@ -35,7 +35,7 @@ public final class Accuracy {
             if((toLabel[a.group]!=0 && toLabel[a.group]!=k) || (toGroup[k]!=0 && toGroup[k]!=a.group))return "icon";
             toLabel[a.group]=k; toGroup[k]=a.group;
         }
-        return label(Planner.plan(s,false).tile,i)==preferred[i]? "pass":"pick";
+        return label(DeepPlan.solve(s).first.tile,i)==preferred[i]? "pass":"pick";
     }
     static int[] cast(int[] data, double r,double g,double b){
         int[] out=new int[data.length];

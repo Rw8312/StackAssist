@@ -12,8 +12,8 @@ class Sequence {
      return f.read(image,1200);
  }
  public static void main(String[] args){
-   for(Tempo.Mode mode:Tempo.Mode.values())for(boolean slow:new boolean[]{false,true}){
-      Tempo t=new Tempo(mode);
+   for(LegacyTempo.Mode mode:LegacyTempo.Mode.values())for(boolean slow:new boolean[]{false,true}){
+      LegacyTempo t=new LegacyTempo(mode);
       Vision.Frames f=new Vision.Frames();
       AutoPlay v=new AutoPlay();
       Scan a=show(0,f);v.observe(a);v.observe(show(0,f));

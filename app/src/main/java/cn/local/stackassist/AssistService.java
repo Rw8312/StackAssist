@@ -35,25 +35,17 @@ public final class AssistService extends AccessibilityService {
     private final AutoPlay loop=new AutoPlay();
     private int miniId=-1;
     private Screens reader;
-    private Tempo tempo=new Tempo(Tempo.Mode.STEADY);
-    private void loadOptions(){
-        android.content.SharedPreferences pref=getSharedPreferences("local",MODE_PRIVATE);
-        safe=pref.getBoolean("safe",false);
-        tempo=new Tempo(Tempo.Mode.of(pref.getInt("speed",0)));
-        // New installs and 3.1 upgrades start with separate, sequenced taps.
-        int style=pref.getInt("input32",0);
-        sequenceEnabled=style!=2 && tempo.mode!=Tempo.Mode.STEADY;
-        multiEnabled=sequenceEnabled && style==1;
-    }
-    
-    private boolean safe, auto, multiEnabled, sequenceEnabled;
+    private Tempo tempo=new Tempo();
+    private boolean auto;
+    private String forecast="";
+    private int rechecks;
     private int inFlight;
     private long seriesStart;
     private MultiTap batch;
     private Vision.Scan recent;
-    private Vision.Scan preview, before;
+    private Vision.Scan before;
     private Planner.Move pending;
-    private enum Phase { IDLE, ARMED, WATCH, INSPECT, READY, CHECK, TAP, SERIES, VERIFY }
+    private enum Phase { IDLE, ARMED, WATCH, TAP, SERIES, VERIFY }
     private Phase phase=Phase.IDLE;
     private final BroadcastReceiver screen=new BroadcastReceiver() {
         @Override public void onReceive(Context c,Intent i){hidePanel();}
@@ -114,7 +106,7 @@ public final class AssistService extends AccessibilityService {
     boolean showPanel(boolean start) {
         try {
             panel.show(); clear();
-            if(!start) {stop("进入对局后预览");return true;}
+            if(!start) {hidePanel();return false;}
             auto=true;phase=Phase.ARMED;miniId=-1;
             deadline=SystemClock.uptimeMillis()+150000;
             panel.armed();
@@ -137,10 +129,10 @@ public final class AssistService extends AccessibilityService {
     private void startWatch(int id,boolean explicit) {
         main.removeCallbacksAndMessages(null);++epoch;
         locked=id;auto=true;
-        loadOptions();
+        tempo=new Tempo();rechecks=0;forecast="";
         phase=Phase.WATCH;loop.reset();reader=null;recent=null;batch=null;
         deadline=SystemClock.uptimeMillis()+(explicit?18000:75000);
-        panel.running(tempo.mode.label+" · 等待稳定牌面");
+        panel.running("自动 · 等待稳定牌面");
         schedule(160,0);
     }
     void direct(){
@@ -155,7 +147,7 @@ public final class AssistService extends AccessibilityService {
     }
     private void clear(){
         ++epoch;main.removeCallbacksAndMessages(null);
-        locked=-1;preview=null;pending=null;before=null;reader=null;batch=null;recent=null;
+        locked=-1;rechecks=0;forecast="";pending=null;before=null;reader=null;batch=null;recent=null;
         loop.reset();auto=false;phase=Phase.IDLE;steps=0;
     }
     void stop(String message) {
@@ -196,23 +188,6 @@ public final class AssistService extends AccessibilityService {
         return -1;
     }
 
-    void inspect() {
-        clear();
-        Rect b=bounds();width=b.width();height=b.height();
-        loadOptions();
-        if(width>=height){stop("请竖屏打开游戏");return;}
-        locked=foreground();
-        if(locked<0){stop("请先进入微信游戏");return;}
-        phase=Phase.INSPECT;panel.running("正在识别");
-        schedule(220,0);
-    }
-    void confirm(boolean continuous) {
-        if(phase!=Phase.READY || preview==null) return;
-        main.removeCallbacksAndMessages(null);
-        ++epoch; auto=continuous;phase=Phase.CHECK;loop.reset();
-        panel.running("正在复核");
-        schedule(200,0);
-    }
     private void schedule(long ms,int retries) {
         int ticket=epoch;
         Phase wanted=phase;
@@ -245,7 +220,7 @@ public final class AssistService extends AccessibilityService {
                         main.post(()->{
                             main.removeCallbacks(timeout);
                             if(ticket!=epoch) return;
-                            if(phase!=Phase.INSPECT && SystemClock.uptimeMillis()-start>3500) {
+                            if(SystemClock.uptimeMillis()-start>1400) {
                                 if(auto && retries<2){schedule(700,retries+1);return;}
                                 stop("画面读取过慢");return;
                             }
@@ -280,9 +255,9 @@ public final class AssistService extends AccessibilityService {
                 schedule(s.good()?tempo.rescan(true,false):660,0);return;
             }
         } else if(phase==Phase.VERIFY && batch!=null) {
-            MultiTap.Result status=batch.verify(s,tempo.mode==Tempo.Mode.FAST);
+            MultiTap.Result status=batch.verify(s,true);
             if(status==MultiTap.Result.WAIT) {
-                panel.progress(batch.description()+"\n等待画面稳定");
+                panel.progress(forecast+"\n等待画面稳定");
                 schedule(tempo.rescan(s.good(),batch.lastSet && !s.good()),0);
                 return;
             }
@@ -290,23 +265,21 @@ public final class AssistService extends AccessibilityService {
             int done=batch.confirmed();
             steps+=done;
             tempo.verified(SystemClock.uptimeMillis(),status==MultiTap.Result.NEW_LEVEL,done);
-            if(status==MultiTap.Result.PARTIAL || status==MultiTap.Result.UNCHANGED) {
-                if(!batch.sequential)multiEnabled=false;
-                tempo.missed(done==0);
-                panel.progress("确认 "+done+" 张 · 调整节奏");
-            }
+            boolean success=status==MultiTap.Result.COMPLETE || status==MultiTap.Result.NEW_LEVEL;
+            if(status!=MultiTap.Result.NEW_LEVEL)tempo.groupResult(success,batch.clean(),done==0);
+            if(!success)panel.progress("确认 "+done+" 张 · 调整节奏");
             before=null;pending=null;batch=null;
         } else if(phase==Phase.VERIFY) {
             boolean end=pending.clears && pending.after.isEmpty() && before.board.size()==1;
-            boolean quick=auto && tempo.single(pending.clears);
+            boolean quick=auto;
             AutoPlay.Result status=loop.verify(before,pending,s,auto,quick);
             if(status==AutoPlay.Result.WAIT) {
                 boolean expected=s.good() && s.controls && pending.accepts(before,s);
                 if(!expected && !end && loop.samples==1)tempo.slow();
                 if(end || !expected || loop.samples>1)
-                    panel.progress(end?"等待下一关":tempo.mode.label+" · 复核牌面");
+                    panel.progress(end?"等待下一关":"等待牌面稳定");
                 int pause=tempo.rescan(expected,end);
-                if(s.good() && before.samePosition(s) && tempo.mode!=Tempo.Mode.FAST)pause=Math.max(pause,610);
+
                 schedule(pause,0);return;
             }
             if(status==AutoPlay.Result.STOP) {
@@ -316,52 +289,41 @@ public final class AssistService extends AccessibilityService {
                 return;
             }
             if(status==AutoPlay.Result.RETRY) {
-                Planner.Move fresh=Planner.plan(s,safe);
-                if(fresh.tile==null || Math.abs(fresh.tile.x-pending.tile.x)>5 ||
+                Planner.Move fresh=DeepPlan.solve(s).first;
+                if(!Execution.credible(s,fresh.tile) || fresh.tile.distance(pending.tile)>16 ||
+                        Math.abs(fresh.tile.x-pending.tile.x)>5 ||
                         Math.abs(fresh.tile.y-pending.tile.y)>5) {stop("未确认原位亮牌");return;}
                 panel.progress("核对后重试一次");
-                tap(s,fresh,null);return;
+                tempo.missed(true);tap(s,fresh);return;
             }
             steps++;
-            tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL);
+            tempo.verified(SystemClock.uptimeMillis(),status==AutoPlay.Result.NEW_LEVEL,1);
             before=null;pending=null;
-            if(!auto){stop("单步完成");return;}
-        } else if(phase==Phase.CHECK) {
-            if(!s.good() || !s.samePosition(preview)){
-                if(auto) {
-                    phase=Phase.WATCH;loop.reset();deadline=SystemClock.uptimeMillis()+16000;
-                    panel.progress("适配新牌面");schedule(650,0);return;
-                }
-                stop("牌面有变化");return;
+        } else {return;}
+        if(!s.controls || !s.good() || !auto){stop("未确认对局");return;}
+        DeepPlan plan=DeepPlan.solve(s);
+        Planner.Move move=plan.first;
+        forecast=plan.label();
+        if(move.tile==null){
+            if(phase!=Phase.WATCH){
+                deadline=SystemClock.uptimeMillis()+18000;phase=Phase.WATCH;loop.reset();
             }
-        } else if(!s.good()) {stop(s.error);return;}
-        if(!s.controls){stop("对局界面不完整");return;}
-        Planner.Move move=Planner.plan(s,safe);
-        if(phase==Phase.INSPECT) {
-            try {
-                preview=s;phase=Phase.READY;panel.preview(s,move,width);
-                main.postDelayed(()->stop("预览已过期"),30000);
-            } catch(RuntimeException e) {stop("预览失败，请重试");}
-            return;
-        }
-        if(phase!=Phase.CHECK && phase!=Phase.VERIFY && phase!=Phase.WATCH) return;
-        if(move.tile==null) {
-            if(auto && !safe) {
-                if(phase!=Phase.WATCH) {deadline=SystemClock.uptimeMillis()+20000;phase=Phase.WATCH;loop.reset();}
-                if(SystemClock.uptimeMillis()<deadline) {
-                    panel.progress(move.reason);schedule(1100,0);return;
-                }
+            if(SystemClock.uptimeMillis()<deadline){
+                panel.progress(move.reason);schedule(940,0);return;
             }
             stop(move.reason);return;
         }
-        preview=null;loop.reset();
-        MultiTap group=null;
-        if(auto && sequenceEnabled && tempo.groupLimit()>0){
-            if(multiEnabled)group=MultiTap.propose(s,move,prior);
-            else group=LookAhead.plan(s,move,prior,tempo.groupLimit());
+        // A newly exposed choice needs its own second observation. Never
+        // continue a planned route with stale coordinates or predicted icons.
+        if(!Execution.credible(s,move.tile) || Execution.needObservation(s,move.tile,prior)){
+            if(++rechecks>=5){stop("目标或槽位不清晰");return;}
+            phase=Phase.WATCH;loop.reset();loop.observe(s);deadline=SystemClock.uptimeMillis()+6700;
+            panel.progress(forecast+"\n确认新亮牌");schedule(65,0);return;
         }
-        if(group!=null && group.sequential){beginSeries(group);return;}
-        tap(s,move,group);
+        rechecks=0;loop.reset();
+        MultiTap group=Execution.prefix(s,plan,prior,tempo);
+        if(group!=null){beginSeries(group);return;}
+        tap(s,move);
     }
 
     private boolean obscured(float x,float y) {
@@ -391,7 +353,7 @@ public final class AssistService extends AccessibilityService {
         before=plan.start;batch=plan;pending=null;phase=Phase.SERIES;
         seriesStart=SystemClock.uptimeMillis();
         tempo.start(seriesStart);
-        panel.progress(tempo.label()+" · "+steps+" 张\n"+plan.description());
+        panel.progress(forecast+"\n"+tempo.label()+" · 连点 "+plan.count()+" 张");
         sendPart(plan,0,epoch,seriesStart);
     }
     private void checkSeries(MultiTap plan,int count,boolean cut){
@@ -400,7 +362,7 @@ public final class AssistService extends AccessibilityService {
             panel.progress("连点中断 · 等待画面稳定");
         }
         phase=Phase.VERIFY;
-        schedule(cut?500:tempo.settleSequence(plan.sets==0),0);
+        schedule(cut?500:tempo.settleSequence(),0);
     }
     private boolean current(MultiTap plan,int ticket){
         return epoch==ticket && phase==Phase.SERIES && auto && plan==batch;
@@ -451,63 +413,30 @@ public final class AssistService extends AccessibilityService {
         }
     }
 
-    // No assumption about the number of delivered fingers, including on cancellation.
-    private void verifyInterruptedGroup(){
-        multiEnabled=false;tempo.slow();
-        phase=Phase.VERIFY;
-        panel.progress("手势中断 · 重新核对");
-        schedule(550,0);
-    }
-    private void tap(Vision.Scan scan,Planner.Move move,MultiTap group) {
-        if(!scan.good() || !scan.controls || locked<0 || !allowed(scan,move.tile)) {
-            stop("位置或窗口不安全");return;
-        }
-        if(group!=null) {
-            for(Vision.Tile t:group.targets)if(!allowed(scan,t)){
-                group=null;break;
-            }
-        }
-        if(foreground()!=locked){stop("已离开游戏窗口");return;}
-        Vision.Tile[] targets=group==null?new Vision.Tile[]{move.tile}:group.targets;
-        int duration=auto?tempo.press(loop.retried):65;
-        GestureDescription gesture;
-        try {
-            gesture=Touches.build(scan,targets,width,group==null?duration:Math.max(48,duration));
-        } catch(RuntimeException e){
-            if(group!=null){multiEnabled=false;tap(scan,move,null);return;}
-            stop("系统不支持手势");return;
-        }
-        tempo.start(SystemClock.uptimeMillis());
+    private void tap(Vision.Scan scan,Planner.Move move) {
+        if(!Execution.credible(scan,move.tile) || locked<0 || !allowed(scan,move.tile)
+                 || foreground()!=locked){stop("位置或窗口不安全");return;}
         final int ticket=epoch;
-        phase=Phase.TAP;pending=move;before=scan;batch=group;
-        Runnable timeout=()->{ if(epoch==ticket && phase==Phase.TAP) stop("点击超时"); };
+        phase=Phase.TAP;pending=move;before=scan;batch=null;
+        tempo.start(SystemClock.uptimeMillis());
+        Runnable timeout=()->{if(epoch==ticket && phase==Phase.TAP)stop("点击超时");};
         main.postDelayed(timeout,3500);
-        try {
-            boolean ok=dispatchGesture(gesture,new GestureResultCallback(){
+        try{
+            GestureDescription one=Touches.build(scan,new Vision.Tile[]{move.tile},width,tempo.press(loop.retried));
+            boolean ok=dispatchGesture(one,new GestureResultCallback(){
                 @Override public void onCompleted(GestureDescription g){
                     main.removeCallbacks(timeout);
                     if(epoch!=ticket || phase!=Phase.TAP)return;
                     phase=Phase.VERIFY;
-                    boolean multi=batch!=null;
-                    String action=multi?(batch.count()==3?"三指同点":"双指同点"):
-                            move.reason;
-                    panel.progress((auto?tempo.label():"单步")+" · "+steps+" 张\n"+action);
-                    int settle=auto?tempo.after(multi || move.clears):(move.clears?800:610);
-                    schedule(settle,0);
+                    panel.progress(forecast+"\n"+tempo.label()+" · "+move.reason);
+                    schedule(tempo.after(move.clears),0);
                 }
                 @Override public void onCancelled(GestureDescription g){
                     main.removeCallbacks(timeout);
-                    if(epoch!=ticket || phase!=Phase.TAP)return;
-                    if(batch!=null)verifyInterruptedGroup();else stop("点击被中断");
+                    if(epoch==ticket && phase==Phase.TAP)stop("点击被中断");
                 }
             },main);
-            if(!ok){
-                main.removeCallbacks(timeout);
-                if(batch!=null)verifyInterruptedGroup();else stop("系统未执行点击");
-            }
-        } catch(RuntimeException e){
-            main.removeCallbacks(timeout);
-            if(batch!=null)verifyInterruptedGroup();else stop("点击不可用");
-        }
+            if(!ok)stop("系统未执行点击");
+        }catch(RuntimeException e){stop("点击不可用");}
     }
 }

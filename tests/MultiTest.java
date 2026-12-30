@@ -94,7 +94,7 @@ public class MultiTest {
         tap=plan(start(2),start(2));t=after(tap,1);
         check(tap.verify(t)==WAIT && tap.verify(t)==WAIT,"partial animation");
         t=after(tap,3);check(tap.verify(t)==WAIT && tap.verify(t)==COMPLETE,"animation completes");
-        Tempo speed=new Tempo(Tempo.Mode.FAST);
+        LegacyTempo speed=new LegacyTempo(LegacyTempo.Mode.FAST);
         speed.start(0);speed.verified(900,false,3);
         check(speed.label().contains("0.3"),"accurate seconds per tile");
         speed.start(1000);speed.verified(1500,false,0);

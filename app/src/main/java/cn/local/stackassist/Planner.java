@@ -13,11 +13,16 @@ final class Planner {
         final List<Tile> after = new ArrayList<>();
         final boolean clears;
         final Tile secondBlocker;
+        final boolean forecast;
         Move(Scan scan, Tile tile, String reason) {
-            this(scan,tile,reason,null);
+            this(scan,tile,reason,null,false);
         }
         Move(Scan scan,Tile tile,String reason,Tile secondBlocker) {
+            this(scan,tile,reason,secondBlocker,true);
+        }
+        private Move(Scan scan,Tile tile,String reason,Tile secondBlocker,boolean forecast) {
             this.tile=tile; this.reason=reason;this.secondBlocker=secondBlocker;
+            this.forecast=forecast;
             int matching=0;
             if(tile!=null) for(Tile p:scan.rack) if(p.group==tile.group) ++matching;
             clears=matching==2;

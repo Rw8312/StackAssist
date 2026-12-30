@@ -5,20 +5,20 @@ import java.util.Random;
 import static cn.local.stackassist.EngineTest.*;
 import static cn.local.stackassist.AutoPlay.Result.*;
 import static cn.local.stackassist.Vision.*;
-import static cn.local.stackassist.Tempo.Mode.*;
+import static cn.local.stackassist.LegacyTempo.Mode.*;
 
 /** Tests scheduling as a deterministic clock, independently of phone performance. */
 public class SpeedTest {
     static void timeChecks() {
-        Tempo fast=new Tempo(FAST),balanced=new Tempo(BALANCED),old=new Tempo(STEADY);
-        check(Tempo.Mode.of(0)==FAST && Tempo.Mode.of(2)==STEADY && Tempo.Mode.of(1)==BALANCED,"pref modes");
+        LegacyTempo fast=new LegacyTempo(FAST),balanced=new LegacyTempo(BALANCED),old=new LegacyTempo(STEADY);
+        check(LegacyTempo.Mode.of(0)==FAST && LegacyTempo.Mode.of(2)==STEADY && LegacyTempo.Mode.of(1)==BALANCED,"pref modes");
         check(fast.single(true)&&!balanced.single(true)&&balanced.single(false)&&!old.single(false),"modes");
         check(fast.delay(225,20)==340 && fast.delay(225,325)==225,"respect both minimums");
         check(fast.after(false)<balanced.after(false) && balanced.after(false)<old.after(false),"ordinary order");
         check(fast.after(true)<balanced.after(true) && balanced.after(true)<old.after(true),"clear order");
         check(fast.rescan(true,true)>=650,"slow level transitions");
         check(fast.press(true)==65 && fast.press(false)==36,"retry preserves standard touch");
-        for(Tempo t:new Tempo[]{fast,balanced,old}){
+        for(LegacyTempo t:new LegacyTempo[]{fast,balanced,old}){
             long ordinary=initial(t,false),clear=initial(t,true);
             System.out.println(t.mode.name()+" ideal timer schedule, no device processing: "+ordinary+" / "+clear+" ms");
         }
@@ -35,7 +35,7 @@ public class SpeedTest {
         for(int i=0;i<40;i++)fast.tooSoon();
         check(fast.gap()<=1400 && fast.after(false)<610,"bounded delay");
     }
-    static long initial(Tempo t,boolean clear) {
+    static long initial(LegacyTempo t,boolean clear) {
         int touch=t.press(false);
         long delay=touch+t.delay(t.after(clear),touch);
         if(!t.single(clear))delay+=t.delay(t.rescan(true,false),0);
